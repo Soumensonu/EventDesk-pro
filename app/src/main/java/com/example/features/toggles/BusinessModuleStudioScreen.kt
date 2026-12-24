@@ -74,15 +74,15 @@ fun BusinessModuleStudioScreen(
             }
             Column(modifier = Modifier.weight(1f)) {
                 Text("Business Module Studio", style = EventDeskTypography.headlineLarge, color = tokens.goldText)
-                Text("Tier 1 • $enabledCount of ${modules.size} modules active", style = EventDeskTypography.labelMedium, color = tokens.textMuted)
+                Text("$enabledCount of ${modules.size} modules active", style = EventDeskTypography.labelMedium, color = tokens.textMuted)
             }
-            StatusPill(label = "TIER 1", color = tokens.goldAccent, dotVisible = false)
+            StatusPill(label = "ACTIVE", color = StatusEmerald, dotVisible = false)
             Spacer(Modifier.width(8.dp))
         }
 
         LazyColumn(
             modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
+            contentPadding = PaddingValues(start = 14.dp, end = 14.dp, top = 8.dp, bottom = 96.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             // Reassuring non-destructive banner
@@ -211,11 +211,6 @@ private fun ModuleStudioTile(
                 text = if (config.isEnabled) "VISIBLE" else "HIDDEN",
                 style = EventDeskTypography.labelSmall.copy(fontSize = 9.sp),
                 color = if (config.isEnabled) StatusEmerald else tokens.textMuted
-            )
-            Text(
-                text = mod.futureGroup,
-                style = EventDeskTypography.labelSmall.copy(fontSize = 9.sp),
-                color = tokens.textMuted
             )
         }
     }

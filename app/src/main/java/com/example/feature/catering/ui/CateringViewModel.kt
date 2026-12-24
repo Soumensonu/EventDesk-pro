@@ -288,6 +288,21 @@ class CateringViewModel(application: Application) : AndroidViewModel(application
         viewModelScope.launch { repo.saveRecipeWithIngredients(recipe, items, actor) }
     }
 
+    fun createAndAddCustomRecipe(
+        sessionId: String,
+        recipe: RecipeMasterEntity,
+        items: List<RecipeIngredientEntity>,
+        overrideDiet: String? = null,
+        actor: String,
+        onDone: () -> Unit = {}
+    ) {
+        viewModelScope.launch {
+            repo.saveRecipeWithIngredients(recipe, items, actor)
+            repo.addDishToSession(sessionId, recipe.id, overrideDiet, actor)
+            onDone()
+        }
+    }
+
     fun duplicateRecipe(recipeId: String, actor: String) {
         viewModelScope.launch { repo.duplicateRecipe(recipeId, actor) }
     }

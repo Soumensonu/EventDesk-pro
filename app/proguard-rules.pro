@@ -1,4 +1,4 @@
-# EventDesk Pro ProGuard / R8 Keep Rules (Ready for Group 6 Minification)
+# EventDesk Pro ProGuard / R8 Production Rules (Group 6 Final Release)
 
 # Preserve source line numbers for readable crash stack traces
 -keepattributes SourceFile,LineNumberTable
@@ -21,7 +21,7 @@
 -keepnames class kotlinx.coroutines.CoroutineExceptionHandler {}
 -dontwarn kotlinx.coroutines.**
 
-# Kotlinx Serialization (ready for Group 6 / future navigation & packs)
+# Kotlinx Serialization
 -keepattributes *Annotation*, InnerClasses
 -dontnote kotlinx.serialization.AnnotationsKt
 -keepclassmembers class kotlinx.serialization.json.** {
@@ -45,9 +45,33 @@
 -dontwarn okio.**
 -dontwarn retrofit2.**
 
+# Gson (transitive safety)
+-keepattributes Signature
+-keepclassmembers class com.google.gson.** { *; }
+-dontwarn com.google.gson.**
+
 # Coil Image Loading
 -dontwarn coil.**
 
-# Keep EventDesk Pro Core Sync Models & Cloud Config Stub
+# NanoHTTPD (Local Wi-Fi QR Sync Server)
+-keep class fi.iki.elonen.** { *; }
+-dontwarn fi.iki.elonen.**
+
+# ZXing Core (Native QR Code Generation)
+-keep class com.google.zxing.** { *; }
+-dontwarn com.google.zxing.**
+
+# WorkManager (Google Drive BYOC Background Sync)
+-keep class * extends androidx.work.ListenableWorker {
+    public <init>(android.content.Context, androidx.work.WorkerParameters);
+}
+-keep class androidx.work.** { *; }
+-dontwarn androidx.work.**
+
+# EventDesk Pro Sync Engine DTOs, Entities & Dormant Cloud Stub
 -keep class com.example.core.types.** { *; }
 -keep class com.example.core.sync.** { *; }
+-keep class com.example.feature.sync.** { *; }
+-keep class com.example.core.database.** { *; }
+-keep class com.example.core.db.** { *; }
+-keep class com.example.core.pdf.** { *; }

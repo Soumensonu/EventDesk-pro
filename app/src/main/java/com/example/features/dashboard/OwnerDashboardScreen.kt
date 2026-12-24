@@ -52,6 +52,7 @@ import com.example.R
 import com.example.core.types.EventRecord
 import com.example.core.types.EventStatus
 import com.example.core.types.ModuleId
+import com.example.core.types.UrgentActionItem
 import com.example.features.workspace.EventDeskUiState
 import com.example.ui.theme.CircularProgressGoldRing
 import com.example.ui.theme.CurrencyText
@@ -72,10 +73,23 @@ fun OwnerDashboardScreen(
     onOpenModuleStudio: () -> Unit,
     onToggleOwnerFieldMode: () -> Unit,
     onUrgentActionClick: (String) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    urgentActionsOverride: List<UrgentActionItem>? = null,
+    liveTotalBudget: Long? = null,
+    liveTotalCollected: Long? = null,
+    liveClientDues: Long? = null,
+    liveVendorPayables: Long? = null,
+    liveCollectionRatio: Float? = null,
+    liveNetProfitLoss: Long? = null
 ) {
     val tokens = EventDeskTokens.current
     val filteredEvents = state.events.filter { it.status == state.selectedEventFilter }
+    val urgentActions = urgentActionsOverride ?: state.urgentActions
+    val displayBudget = liveTotalBudget ?: state.totalBudget
+    val displayCollected = liveTotalCollected ?: state.totalCollected
+    val displayClientDues = liveClientDues ?: state.totalClientDues
+    val displayVendorPayables = liveVendorPayables ?: state.totalVendorPayables
+    val displayRatio = liveCollectionRatio ?: state.collectionRatio
 
     LazyColumn(
         modifier = modifier
@@ -173,10 +187,10 @@ fun OwnerDashboardScreen(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     CircularProgressGoldRing(
-                        progress = state.collectionRatio,
+                        progress = displayRatio,
                         size = 96.dp,
                         strokeWidth = 9.dp,
-                        centerTitle = "${(state.collectionRatio * 100).toInt()}%",
+                        centerTitle = "${(displayRatio * 100).toInt()}%",
                         centerSubtitle = state.strings.collectionProgress
                     )
                     Spacer(Modifier.width(16.dp))
@@ -187,7 +201,7 @@ fun OwnerDashboardScreen(
                             color = tokens.textMuted
                         )
                         CurrencyText(
-                            amount = state.totalBudget,
+                            amount = displayBudget,
                             privacyMasked = state.prefs.privacyMasked,
                             style = EventDeskTypography.displayMedium.copy(fontSize = 24.sp),
                             color = tokens.goldText
@@ -200,9 +214,17 @@ fun OwnerDashboardScreen(
                                 color = tokens.textMuted
                             )
                             Text(
-                                text = formatInrCompact(state.totalCollected, state.prefs.privacyMasked),
+                                text = formatInrCompact(displayCollected, state.prefs.privacyMasked),
                                 style = EventDeskTypography.labelLarge,
                                 color = StatusEmerald
+                            )
+                        }
+                        if (liveNetProfitLoss != null) {
+                            Spacer(Modifier.height(4.dp))
+                            StatusPill(
+                                label = "Net P&L ${formatInrCompact(liveNetProfitLoss, state.prefs.privacyMasked)}",
+                                color = if (liveNetProfitLoss >= 0L) StatusEmerald else StatusCrimson,
+                                dotVisible = false
                             )
                         }
                     }
@@ -221,13 +243,13 @@ fun OwnerDashboardScreen(
                     )
                     KpiMiniPill(
                         label = state.strings.clientDues,
-                        value = formatInrCompact(state.totalClientDues, state.prefs.privacyMasked),
+                        value = formatInrCompact(displayClientDues, state.prefs.privacyMasked),
                         accent = StatusAmber,
                         modifier = Modifier.weight(1f)
                     )
                     KpiMiniPill(
                         label = state.strings.vendorPayables,
-                        value = formatInrCompact(state.totalVendorPayables, state.prefs.privacyMasked),
+                        value = formatInrCompact(displayVendorPayables, state.prefs.privacyMasked),
                         accent = StatusCrimson,
                         modifier = Modifier.weight(1f)
                     )
@@ -236,7 +258,7 @@ fun OwnerDashboardScreen(
         }
 
         // Urgent Action Strip (auto-hides when empty)
-        if (state.urgentActions.isNotEmpty()) {
+        if (urgentActions.isNotEmpty()) {
             item {
                 Text(
                     text = state.strings.urgentActions,
@@ -248,7 +270,7 @@ fun OwnerDashboardScreen(
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                     modifier = Modifier.testTag("urgent_action_strip")
                 ) {
-                    items(state.urgentActions, key = { it.id }) { action ->
+                    items(urgentActions, key = { it.id }) { action ->
                         val color = when (action.severity) {
                             "CRIMSON" -> StatusCrimson
                             "AMBER" -> StatusAmber

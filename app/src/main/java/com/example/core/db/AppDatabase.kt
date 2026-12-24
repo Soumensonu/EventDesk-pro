@@ -25,6 +25,43 @@ import com.example.core.database.catering.RecipeIngredientEntity
 import com.example.core.database.catering.RecipeMasterEntity
 import com.example.core.database.catering.SessionDishDao
 import com.example.core.database.catering.SessionDishEntity
+import com.example.core.database.stock.ChallanDao
+import com.example.core.database.stock.ChallanEntity
+import com.example.core.database.stock.ChallanItemEntity
+import com.example.core.database.stock.EventStockAllocationDao
+import com.example.core.database.stock.EventStockAllocationEntity
+import com.example.core.database.stock.InventoryMasterDao
+import com.example.core.database.stock.InventoryMasterEntity
+import com.example.core.database.stock.VendorDao
+import com.example.core.database.stock.VendorEntity
+import com.example.core.database.logistics.EventChecklistDao
+import com.example.core.database.logistics.EventChecklistEntity
+import com.example.core.database.logistics.FinanceSyncRecordDao
+import com.example.core.database.logistics.FinanceSyncRecordEntity
+import com.example.core.database.logistics.GuestDao
+import com.example.core.database.logistics.GuestEntity
+import com.example.core.database.logistics.LodgingPropertyDao
+import com.example.core.database.logistics.LodgingPropertyEntity
+import com.example.core.database.logistics.PrintingOrderDao
+import com.example.core.database.logistics.PrintingOrderEntity
+import com.example.core.database.logistics.RoomAllocationDao
+import com.example.core.database.logistics.RoomAllocationEntity
+import com.example.core.database.logistics.TripScheduleDao
+import com.example.core.database.logistics.TripScheduleEntity
+import com.example.core.database.logistics.VehicleBookingDao
+import com.example.core.database.logistics.VehicleBookingEntity
+import com.example.core.database.finance.ClientQuotationDao
+import com.example.core.database.finance.ClientQuotationEntity
+import com.example.core.database.finance.LedgerEntryDao
+import com.example.core.database.finance.LedgerEntryEntity
+import com.example.core.database.finance.PaymentSlabDao
+import com.example.core.database.finance.PaymentSlabEntity
+import com.example.core.database.finance.PettyCashWalletDao
+import com.example.core.database.finance.PettyCashWalletEntity
+import com.example.core.database.finance.StaffAttendanceDao
+import com.example.core.database.finance.StaffAttendanceEntity
+import com.example.core.sync.MediaUploadQueueDao
+import com.example.core.sync.MediaUploadQueueEntity
 
 @Database(
     entities = [
@@ -46,9 +83,33 @@ import com.example.core.database.catering.SessionDishEntity
         PlateCountLogEntity::class,
         LeftoverSettlementEntity::class,
         OwnPantryStockEntity::class,
-        CateringRulesEntity::class
+        CateringRulesEntity::class,
+        // Group 3 Stock & Challan Entities
+        InventoryMasterEntity::class,
+        VendorEntity::class,
+        EventStockAllocationEntity::class,
+        ChallanEntity::class,
+        ChallanItemEntity::class,
+        // Group 4 Finance Sync Bridge Entity
+        FinanceSyncRecordEntity::class,
+        // Group 5 Logistics, Fleet, Printing & Checklists Entities
+        GuestEntity::class,
+        LodgingPropertyEntity::class,
+        RoomAllocationEntity::class,
+        VehicleBookingEntity::class,
+        TripScheduleEntity::class,
+        PrintingOrderEntity::class,
+        EventChecklistEntity::class,
+        // Group 4 Complete Finance Engine Entities
+        ClientQuotationEntity::class,
+        PaymentSlabEntity::class,
+        LedgerEntryEntity::class,
+        PettyCashWalletEntity::class,
+        StaffAttendanceEntity::class,
+        // Group 6 Sync Media Queue
+        MediaUploadQueueEntity::class
     ],
-    version = 2,
+    version = 7,
     exportSchema = false
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -69,6 +130,30 @@ abstract class AppDatabase : RoomDatabase() {
     abstract fun plateCountLogDao(): PlateCountLogDao
     abstract fun leftoverPantryDao(): LeftoverPantryDao
     abstract fun cateringRulesDao(): CateringRulesDao
+
+    // Group 3 Stock & Challan DAOs
+    abstract fun inventoryMasterDao(): InventoryMasterDao
+    abstract fun vendorDao(): VendorDao
+    abstract fun eventStockAllocationDao(): EventStockAllocationDao
+    abstract fun challanDao(): ChallanDao
+
+    // Group 5 Logistics, Fleet, Printing & Checklists DAOs
+    abstract fun guestDao(): GuestDao
+    abstract fun lodgingPropertyDao(): LodgingPropertyDao
+    abstract fun roomAllocationDao(): RoomAllocationDao
+    abstract fun vehicleBookingDao(): VehicleBookingDao
+    abstract fun tripScheduleDao(): TripScheduleDao
+    abstract fun printingOrderDao(): PrintingOrderDao
+    abstract fun eventChecklistDao(): EventChecklistDao
+    abstract fun financeSyncRecordDao(): FinanceSyncRecordDao
+
+    // Group 4 Finance Engine DAOs
+    abstract fun clientQuotationDao(): ClientQuotationDao
+    abstract fun paymentSlabDao(): PaymentSlabDao
+    abstract fun ledgerEntryDao(): LedgerEntryDao
+    abstract fun pettyCashWalletDao(): PettyCashWalletDao
+    abstract fun staffAttendanceDao(): StaffAttendanceDao
+    abstract fun mediaUploadQueueDao(): MediaUploadQueueDao
 
     companion object {
         @Volatile
@@ -311,6 +396,488 @@ abstract class AppDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_2_3 = object : Migration(2, 3) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS inventory_master (
+                        id TEXT NOT NULL PRIMARY KEY,
+                        workspaceId TEXT NOT NULL,
+                        ownerBusinessId TEXT NOT NULL,
+                        updatedAt INTEGER NOT NULL,
+                        updatedBy TEXT NOT NULL,
+                        syncStatus TEXT NOT NULL,
+                        isDeleted INTEGER NOT NULL,
+                        itemName TEXT NOT NULL,
+                        category TEXT NOT NULL,
+                        ownershipMode TEXT NOT NULL,
+                        totalOwnQty INTEGER NOT NULL,
+                        underRepairQty INTEGER NOT NULL,
+                        writtenOffQty INTEGER NOT NULL,
+                        defaultRentalRate INTEGER NOT NULL,
+                        vendorPenaltyRate INTEGER NOT NULL,
+                        clientRecoveryRate INTEGER NOT NULL,
+                        unit TEXT NOT NULL,
+                        notes TEXT NOT NULL
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS vendors (
+                        id TEXT NOT NULL PRIMARY KEY,
+                        workspaceId TEXT NOT NULL,
+                        ownerBusinessId TEXT NOT NULL,
+                        updatedAt INTEGER NOT NULL,
+                        updatedBy TEXT NOT NULL,
+                        syncStatus TEXT NOT NULL,
+                        isDeleted INTEGER NOT NULL,
+                        vendorName TEXT NOT NULL,
+                        phone TEXT NOT NULL,
+                        category TEXT NOT NULL,
+                        address TEXT NOT NULL,
+                        notes TEXT NOT NULL,
+                        defaultCreditDays INTEGER NOT NULL
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS event_stock_allocations (
+                        id TEXT NOT NULL PRIMARY KEY,
+                        workspaceId TEXT NOT NULL,
+                        ownerBusinessId TEXT NOT NULL,
+                        updatedAt INTEGER NOT NULL,
+                        updatedBy TEXT NOT NULL,
+                        syncStatus TEXT NOT NULL,
+                        isDeleted INTEGER NOT NULL,
+                        eventId TEXT NOT NULL,
+                        subEventId TEXT,
+                        inventoryItemId TEXT NOT NULL,
+                        itemName TEXT NOT NULL,
+                        totalRequiredQty INTEGER NOT NULL,
+                        ownAllocatedQty INTEGER NOT NULL,
+                        rentedQty INTEGER NOT NULL,
+                        vendorId TEXT,
+                        vendorName TEXT NOT NULL,
+                        dispatchDate INTEGER NOT NULL,
+                        eventDate INTEGER NOT NULL,
+                        returnDate INTEGER NOT NULL,
+                        cleaningBufferDays INTEGER NOT NULL,
+                        agreedVendorRate INTEGER NOT NULL,
+                        pricingBasis TEXT NOT NULL,
+                        returnDeadline INTEGER NOT NULL,
+                        status TEXT NOT NULL
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS challans (
+                        id TEXT NOT NULL PRIMARY KEY,
+                        workspaceId TEXT NOT NULL,
+                        ownerBusinessId TEXT NOT NULL,
+                        updatedAt INTEGER NOT NULL,
+                        updatedBy TEXT NOT NULL,
+                        syncStatus TEXT NOT NULL,
+                        isDeleted INTEGER NOT NULL,
+                        eventId TEXT NOT NULL,
+                        challanNumber TEXT NOT NULL,
+                        challanType TEXT NOT NULL,
+                        vendorId TEXT,
+                        vendorName TEXT NOT NULL,
+                        vehicleNumber TEXT NOT NULL,
+                        driverPhone TEXT NOT NULL,
+                        supervisorName TEXT NOT NULL,
+                        timestamp INTEGER NOT NULL,
+                        returnDeadline INTEGER,
+                        status TEXT NOT NULL,
+                        proofPhotoUri TEXT,
+                        notes TEXT NOT NULL
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS challan_items (
+                        id TEXT NOT NULL PRIMARY KEY,
+                        workspaceId TEXT NOT NULL,
+                        ownerBusinessId TEXT NOT NULL,
+                        updatedAt INTEGER NOT NULL,
+                        updatedBy TEXT NOT NULL,
+                        syncStatus TEXT NOT NULL,
+                        isDeleted INTEGER NOT NULL,
+                        challanId TEXT NOT NULL,
+                        allocationId TEXT,
+                        inventoryItemId TEXT NOT NULL,
+                        itemName TEXT NOT NULL,
+                        expectedQty INTEGER NOT NULL,
+                        goodQty INTEGER NOT NULL,
+                        damagedQty INTEGER NOT NULL,
+                        missingQty INTEGER NOT NULL,
+                        preExistingDefectNote TEXT NOT NULL,
+                        damagePhotoUri TEXT,
+                        vendorPenaltyAmount INTEGER NOT NULL,
+                        clientRecoveryAmount INTEGER NOT NULL,
+                        settlementStatus TEXT NOT NULL
+                    )
+                    """.trimIndent()
+                )
+            }
+        }
+
+        val MIGRATION_3_4 = object : Migration(3, 4) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS finance_sync_records (
+                        id TEXT NOT NULL PRIMARY KEY,
+                        workspaceId TEXT NOT NULL,
+                        ownerBusinessId TEXT NOT NULL,
+                        updatedAt INTEGER NOT NULL,
+                        updatedBy TEXT NOT NULL,
+                        syncStatus TEXT NOT NULL,
+                        isDeleted INTEGER NOT NULL,
+                        eventId TEXT NOT NULL,
+                        lodgingTotal INTEGER NOT NULL,
+                        travelsTotal INTEGER NOT NULL,
+                        printingVendorTotal INTEGER NOT NULL,
+                        printingClientTotal INTEGER NOT NULL,
+                        syncedAt INTEGER NOT NULL,
+                        notes TEXT NOT NULL
+                    )
+                    """.trimIndent()
+                )
+            }
+        }
+
+        val MIGRATION_4_5 = object : Migration(4, 5) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS guests (
+                        id TEXT NOT NULL PRIMARY KEY,
+                        workspaceId TEXT NOT NULL,
+                        ownerBusinessId TEXT NOT NULL,
+                        updatedAt INTEGER NOT NULL,
+                        updatedBy TEXT NOT NULL,
+                        syncStatus TEXT NOT NULL,
+                        isDeleted INTEGER NOT NULL,
+                        eventId TEXT NOT NULL,
+                        guestName TEXT NOT NULL,
+                        phone TEXT NOT NULL,
+                        groupOrFamilyName TEXT NOT NULL,
+                        sideTag TEXT NOT NULL,
+                        isVip INTEGER NOT NULL,
+                        isOutstation INTEGER NOT NULL,
+                        dietTag TEXT NOT NULL,
+                        specialNote TEXT NOT NULL,
+                        arrivalDateTime INTEGER,
+                        departureDateTime INTEGER,
+                        trainOrFlightNo TEXT NOT NULL,
+                        rsvpStatus TEXT NOT NULL
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS lodging_properties (
+                        id TEXT NOT NULL PRIMARY KEY,
+                        workspaceId TEXT NOT NULL,
+                        ownerBusinessId TEXT NOT NULL,
+                        updatedAt INTEGER NOT NULL,
+                        updatedBy TEXT NOT NULL,
+                        syncStatus TEXT NOT NULL,
+                        isDeleted INTEGER NOT NULL,
+                        eventId TEXT NOT NULL,
+                        hotelName TEXT NOT NULL,
+                        address TEXT NOT NULL,
+                        managerPhone TEXT NOT NULL,
+                        checkInRuleTime TEXT NOT NULL,
+                        checkOutRuleTime TEXT NOT NULL,
+                        defaultRoomRate INTEGER NOT NULL,
+                        extraMattressRate INTEGER NOT NULL,
+                        vendorId TEXT
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS room_allocations (
+                        id TEXT NOT NULL PRIMARY KEY,
+                        workspaceId TEXT NOT NULL,
+                        ownerBusinessId TEXT NOT NULL,
+                        updatedAt INTEGER NOT NULL,
+                        updatedBy TEXT NOT NULL,
+                        syncStatus TEXT NOT NULL,
+                        isDeleted INTEGER NOT NULL,
+                        eventId TEXT NOT NULL,
+                        propertyId TEXT NOT NULL,
+                        roomNumber TEXT NOT NULL,
+                        floorTag TEXT NOT NULL,
+                        sideZone TEXT NOT NULL,
+                        assignedGuestNames TEXT NOT NULL,
+                        guestCount INTEGER NOT NULL,
+                        extraMattressCount INTEGER NOT NULL,
+                        roomServiceExtrasCost INTEGER NOT NULL,
+                        lateCheckoutPenalty INTEGER NOT NULL,
+                        checkInStatus TEXT NOT NULL,
+                        notes TEXT NOT NULL
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS vehicle_bookings (
+                        id TEXT NOT NULL PRIMARY KEY,
+                        workspaceId TEXT NOT NULL,
+                        ownerBusinessId TEXT NOT NULL,
+                        updatedAt INTEGER NOT NULL,
+                        updatedBy TEXT NOT NULL,
+                        syncStatus TEXT NOT NULL,
+                        isDeleted INTEGER NOT NULL,
+                        eventId TEXT NOT NULL,
+                        vehicleType TEXT NOT NULL,
+                        vehicleNumber TEXT NOT NULL,
+                        driverName TEXT NOT NULL,
+                        driverPhone TEXT NOT NULL,
+                        vendorId TEXT,
+                        baseFare INTEGER NOT NULL,
+                        extraKmOrHrCharge INTEGER NOT NULL,
+                        driverBhattaFood INTEGER NOT NULL,
+                        nightHaltCharge INTEGER NOT NULL,
+                        tollParkingCharge INTEGER NOT NULL,
+                        floralDecorTimingNote TEXT NOT NULL
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS trip_schedules (
+                        id TEXT NOT NULL PRIMARY KEY,
+                        workspaceId TEXT NOT NULL,
+                        ownerBusinessId TEXT NOT NULL,
+                        updatedAt INTEGER NOT NULL,
+                        updatedBy TEXT NOT NULL,
+                        syncStatus TEXT NOT NULL,
+                        isDeleted INTEGER NOT NULL,
+                        eventId TEXT NOT NULL,
+                        vehicleId TEXT NOT NULL,
+                        tripTitle TEXT NOT NULL,
+                        guestNames TEXT NOT NULL,
+                        pickupLocation TEXT NOT NULL,
+                        dropLocation TEXT NOT NULL,
+                        scheduledTime INTEGER NOT NULL,
+                        actualDepartureTime INTEGER,
+                        actualArrivalTime INTEGER,
+                        status TEXT NOT NULL
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS printing_orders (
+                        id TEXT NOT NULL PRIMARY KEY,
+                        workspaceId TEXT NOT NULL,
+                        ownerBusinessId TEXT NOT NULL,
+                        updatedAt INTEGER NOT NULL,
+                        updatedBy TEXT NOT NULL,
+                        syncStatus TEXT NOT NULL,
+                        isDeleted INTEGER NOT NULL,
+                        eventId TEXT NOT NULL,
+                        itemType TEXT NOT NULL,
+                        itemName TEXT NOT NULL,
+                        pricingMode TEXT NOT NULL,
+                        widthFt REAL NOT NULL,
+                        heightFt REAL NOT NULL,
+                        quantity INTEGER NOT NULL,
+                        materialSpec TEXT NOT NULL,
+                        pressVendorId TEXT,
+                        pressVendorName TEXT NOT NULL,
+                        vendorUnitRate INTEGER NOT NULL,
+                        clientUnitRate INTEGER NOT NULL,
+                        designCharge INTEGER NOT NULL,
+                        workflowStage TEXT NOT NULL,
+                        proofPhotoUri TEXT,
+                        proofApprovedAt INTEGER,
+                        deliveryDeadline INTEGER,
+                        notes TEXT NOT NULL
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS event_checklists (
+                        id TEXT NOT NULL PRIMARY KEY,
+                        workspaceId TEXT NOT NULL,
+                        ownerBusinessId TEXT NOT NULL,
+                        updatedAt INTEGER NOT NULL,
+                        updatedBy TEXT NOT NULL,
+                        syncStatus TEXT NOT NULL,
+                        isDeleted INTEGER NOT NULL,
+                        eventId TEXT NOT NULL,
+                        subEventId TEXT,
+                        category TEXT NOT NULL,
+                        title TEXT NOT NULL,
+                        assignedPersonOrVendor TEXT NOT NULL,
+                        phone TEXT NOT NULL,
+                        estimatedCost INTEGER NOT NULL,
+                        dueDateTime INTEGER,
+                        dependencyNote TEXT NOT NULL,
+                        isCompleted INTEGER NOT NULL,
+                        notes TEXT NOT NULL
+                    )
+                    """.trimIndent()
+                )
+            }
+        }
+
+        val MIGRATION_5_6 = object : Migration(5, 6) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS client_quotations (
+                        id TEXT NOT NULL PRIMARY KEY,
+                        workspaceId TEXT NOT NULL,
+                        ownerBusinessId TEXT NOT NULL,
+                        updatedAt INTEGER NOT NULL,
+                        updatedBy TEXT NOT NULL,
+                        syncStatus TEXT NOT NULL,
+                        isDeleted INTEGER NOT NULL,
+                        eventId TEXT NOT NULL,
+                        quotationNumber TEXT NOT NULL,
+                        invoiceNumber TEXT NOT NULL,
+                        clientName TEXT NOT NULL,
+                        clientPhone TEXT NOT NULL,
+                        clientAddress TEXT NOT NULL,
+                        basePackageAmount INTEGER NOT NULL,
+                        extraPlateRate INTEGER NOT NULL,
+                        discountAmount INTEGER NOT NULL,
+                        gstEnabled INTEGER NOT NULL,
+                        gstPercent REAL NOT NULL,
+                        termsAndNotes TEXT NOT NULL,
+                        status TEXT NOT NULL
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS payment_slabs (
+                        id TEXT NOT NULL PRIMARY KEY,
+                        workspaceId TEXT NOT NULL,
+                        ownerBusinessId TEXT NOT NULL,
+                        updatedAt INTEGER NOT NULL,
+                        updatedBy TEXT NOT NULL,
+                        syncStatus TEXT NOT NULL,
+                        isDeleted INTEGER NOT NULL,
+                        eventId TEXT NOT NULL,
+                        quotationId TEXT NOT NULL,
+                        slabTitle TEXT NOT NULL,
+                        percent REAL NOT NULL,
+                        expectedAmount INTEGER NOT NULL,
+                        dueDate TEXT NOT NULL,
+                        isPaid INTEGER NOT NULL
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS ledger_entries (
+                        id TEXT NOT NULL PRIMARY KEY,
+                        workspaceId TEXT NOT NULL,
+                        ownerBusinessId TEXT NOT NULL,
+                        updatedAt INTEGER NOT NULL,
+                        updatedBy TEXT NOT NULL,
+                        syncStatus TEXT NOT NULL,
+                        isDeleted INTEGER NOT NULL,
+                        eventId TEXT NOT NULL,
+                        partyType TEXT NOT NULL,
+                        partyId TEXT NOT NULL,
+                        partyName TEXT NOT NULL,
+                        direction TEXT NOT NULL,
+                        category TEXT NOT NULL,
+                        amount INTEGER NOT NULL,
+                        paymentMode TEXT NOT NULL,
+                        referenceNote TEXT NOT NULL,
+                        billPhotoUri TEXT,
+                        approvalStatus TEXT NOT NULL,
+                        loggedByRole TEXT NOT NULL,
+                        loggedByName TEXT NOT NULL,
+                        timestamp INTEGER NOT NULL
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS petty_cash_wallets (
+                        id TEXT NOT NULL PRIMARY KEY,
+                        workspaceId TEXT NOT NULL,
+                        ownerBusinessId TEXT NOT NULL,
+                        updatedAt INTEGER NOT NULL,
+                        updatedBy TEXT NOT NULL,
+                        syncStatus TEXT NOT NULL,
+                        isDeleted INTEGER NOT NULL,
+                        eventId TEXT NOT NULL,
+                        supervisorId TEXT NOT NULL,
+                        supervisorName TEXT NOT NULL,
+                        amountHandedOver INTEGER NOT NULL,
+                        timestamp INTEGER NOT NULL,
+                        notes TEXT NOT NULL
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS staff_attendance (
+                        id TEXT NOT NULL PRIMARY KEY,
+                        workspaceId TEXT NOT NULL,
+                        ownerBusinessId TEXT NOT NULL,
+                        updatedAt INTEGER NOT NULL,
+                        updatedBy TEXT NOT NULL,
+                        syncStatus TEXT NOT NULL,
+                        isDeleted INTEGER NOT NULL,
+                        eventId TEXT NOT NULL,
+                        staffName TEXT NOT NULL,
+                        phone TEXT NOT NULL,
+                        staffRole TEXT NOT NULL,
+                        shiftDate TEXT NOT NULL,
+                        dailyWage INTEGER NOT NULL,
+                        overtimeAmount INTEGER NOT NULL,
+                        advancePaid INTEGER NOT NULL,
+                        isPresent INTEGER NOT NULL,
+                        isSettled INTEGER NOT NULL
+                    )
+                    """.trimIndent()
+                )
+            }
+        }
+
+        val MIGRATION_6_7 = object : Migration(6, 7) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS media_upload_queue (
+                        id TEXT NOT NULL PRIMARY KEY,
+                        workspaceId TEXT NOT NULL,
+                        ownerBusinessId TEXT NOT NULL,
+                        updatedAt INTEGER NOT NULL,
+                        updatedBy TEXT NOT NULL,
+                        syncStatus TEXT NOT NULL,
+                        isDeleted INTEGER NOT NULL,
+                        sha256Hash TEXT NOT NULL,
+                        localPath TEXT NOT NULL,
+                        entityType TEXT NOT NULL,
+                        entityId TEXT NOT NULL,
+                        compressedSizeBytes INTEGER NOT NULL,
+                        mimeType TEXT NOT NULL,
+                        uploadStatus TEXT NOT NULL,
+                        createdAt INTEGER NOT NULL
+                    )
+                    """.trimIndent()
+                )
+            }
+        }
+
         fun getInstance(context: Context): AppDatabase {
             return INSTANCE ?: synchronized(this) {
                 INSTANCE ?: Room.databaseBuilder(
@@ -318,7 +885,7 @@ abstract class AppDatabase : RoomDatabase() {
                     AppDatabase::class.java,
                     "eventdesk_pro_local.db"
                 )
-                    .addMigrations(MIGRATION_1_2)
+                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7)
                     .fallbackToDestructiveMigration(dropAllTables = true)
                     .build()
                     .also { INSTANCE = it }

@@ -53,6 +53,10 @@ import com.example.core.types.EventRecord
 import com.example.core.types.MasterLibraryItem
 import com.example.core.types.ModuleId
 import com.example.core.types.SubEvent
+import com.example.ui.components.DiscardChangesDialog
+import com.example.ui.components.EventDeskDropdownField
+import com.example.ui.components.ModalSheetHeader
+import com.example.ui.components.rememberNonSwipeDismissSheetState
 import com.example.ui.theme.EventDeskTokens
 import com.example.ui.theme.EventDeskTypography
 import com.example.ui.theme.GlassCard
@@ -84,20 +88,30 @@ fun CreateEditEventSheet(
     onDismiss: () -> Unit
 ) {
     val tokens = EventDeskTokens.current
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-    BackHandler { onDismiss() }
+    val sheetState = rememberNonSwipeDismissSheetState()
 
     val availableCats = categories.ifEmpty { MasterLibraryDefaults.defaultCategories }
-    var selectedCatId by remember { mutableStateOf(editingEvent?.categoryId ?: availableCats.first().id) }
+    val initCatId = editingEvent?.categoryId ?: availableCats.first().id
+    val initTitle = editingEvent?.title ?: ""
+    val initClientName = editingEvent?.clientName ?: ""
+    val initClientPhone = editingEvent?.clientPhone ?: ""
+    val initVenue = editingEvent?.venue ?: ""
+    val initStartDate = editingEvent?.startDate ?: "14 Feb 2027"
+    val initEndDate = editingEvent?.endDate ?: "15 Feb 2027"
+    val initGuests = (editingEvent?.guestCount ?: 350).toString()
+    val initBudget = (editingEvent?.totalBudget ?: 550000L).toString()
+
+    var selectedCatId by remember { mutableStateOf(initCatId) }
     var selectedCatLabel by remember { mutableStateOf(editingEvent?.categoryLabel ?: availableCats.first().name) }
-    var title by remember { mutableStateOf(editingEvent?.title ?: "") }
-    var clientName by remember { mutableStateOf(editingEvent?.clientName ?: "") }
-    var clientPhone by remember { mutableStateOf(editingEvent?.clientPhone ?: "") }
-    var venue by remember { mutableStateOf(editingEvent?.venue ?: "") }
-    var startDate by remember { mutableStateOf(editingEvent?.startDate ?: "14 Feb 2027") }
-    var endDate by remember { mutableStateOf(editingEvent?.endDate ?: "15 Feb 2027") }
-    var guestCountText by remember { mutableStateOf((editingEvent?.guestCount ?: 350).toString()) }
-    var budgetText by remember { mutableStateOf((editingEvent?.totalBudget ?: 550000L).toString()) }
+    var title by remember { mutableStateOf(initTitle) }
+    var clientName by remember { mutableStateOf(initClientName) }
+    var clientPhone by remember { mutableStateOf(initClientPhone) }
+    var venue by remember { mutableStateOf(initVenue) }
+    var startDate by remember { mutableStateOf(initStartDate) }
+    var endDate by remember { mutableStateOf(initEndDate) }
+    var guestCountText by remember { mutableStateOf(initGuests) }
+    var budgetText by remember { mutableStateOf(initBudget) }
+    var showDiscardDialog by remember { mutableStateOf(false) }
 
     val selectedModules = remember {
         mutableStateListOf<ModuleId>().apply {
@@ -117,9 +131,36 @@ fun CreateEditEventSheet(
     }
     var newSubEventName by remember { mutableStateOf("") }
 
+    val isDirty = title != initTitle ||
+        clientName != initClientName ||
+        clientPhone != initClientPhone ||
+        venue != initVenue ||
+        selectedCatId != initCatId ||
+        startDate != initStartDate ||
+        endDate != initEndDate ||
+        guestCountText != initGuests ||
+        budgetText != initBudget ||
+        newSubEventName.isNotBlank()
+
+    val requestClose: () -> Unit = {
+        if (isDirty) showDiscardDialog = true else onDismiss()
+    }
+    BackHandler { requestClose() }
+
+    if (showDiscardDialog) {
+        DiscardChangesDialog(
+            onConfirmDiscard = {
+                showDiscardDialog = false
+                onDismiss()
+            },
+            onKeepEditing = { showDiscardDialog = false }
+        )
+    }
+
     ModalBottomSheet(
-        onDismissRequest = onDismiss,
+        onDismissRequest = requestClose,
         sheetState = sheetState,
+        dragHandle = null,
         containerColor = tokens.bgBottom,
         contentColor = tokens.textPrimary
     ) {
@@ -128,59 +169,28 @@ fun CreateEditEventSheet(
                 .fillMaxWidth()
                 .navigationBarsPadding()
                 .verticalScroll(rememberScrollState())
-                .padding(horizontal = 18.dp, vertical = 6.dp)
+                .padding(horizontal = 18.dp, vertical = 14.dp)
                 .testTag("create_edit_event_sheet")
         ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Column {
-                    Text(
-                        text = if (editingEvent == null) "Create New Event" else "Edit Event & Scope",
-                        style = EventDeskTypography.headlineLarge,
-                        color = tokens.goldText
-                    )
-                    Text(
-                        text = "Configure sessions & Tier 2 event module scope",
-                        style = EventDeskTypography.labelMedium,
-                        color = tokens.textMuted
-                    )
-                }
-                IconButton(onClick = onDismiss) {
-                    Icon(Icons.Rounded.Close, contentDescription = "Close", tint = tokens.textMuted)
-                }
-            }
+            ModalSheetHeader(
+                title = if (editingEvent == null) "Create New Event" else "Edit Event & Scope",
+                subtitle = "Configure sessions & active event modules",
+                onClose = requestClose,
+                closeTestTag = "create_event_close"
+            )
 
-            Spacer(Modifier.height(14.dp))
-            Text("EVENT CATEGORY", style = EventDeskTypography.labelSmall, color = tokens.textMuted)
-            Spacer(Modifier.height(6.dp))
-            FlowRow(
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                availableCats.forEach { cat ->
-                    val selected = selectedCatId == cat.id
-                    Surface(
-                        onClick = {
-                            selectedCatId = cat.id
-                            selectedCatLabel = cat.name
-                        },
-                        shape = RoundedCornerShape(12.dp),
-                        color = if (selected) tokens.goldAccent else tokens.chipFill,
-                        border = BorderStroke(1.dp, if (selected) tokens.goldAccent else tokens.subtleBorder),
-                        modifier = Modifier.minimumInteractiveComponentSize()
-                    ) {
-                        Text(
-                            text = cat.name,
-                            style = EventDeskTypography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
-                            color = if (selected) Color(0xFF0B0F1A) else tokens.textPrimary,
-                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp)
-                        )
-                    }
-                }
-            }
+            Spacer(Modifier.height(10.dp))
+            EventDeskDropdownField(
+                label = "Event Category",
+                selectedText = selectedCatLabel,
+                options = availableCats,
+                optionLabel = { it.name },
+                onSelect = { cat ->
+                    selectedCatId = cat.id
+                    selectedCatLabel = cat.name
+                },
+                testTag = "event_category_dropdown"
+            )
 
             Spacer(Modifier.height(14.dp))
             OutlinedTextField(
@@ -333,7 +343,7 @@ fun CreateEditEventSheet(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Text("TIER 2 • PRESET SCOPE", style = EventDeskTypography.labelSmall, color = tokens.textMuted)
+                Text("EVENT PRESETS & MODULES", style = EventDeskTypography.labelSmall, color = tokens.textMuted)
                 StatusPill(label = "${selectedModules.size} ON", color = tokens.goldAccent, dotVisible = false)
             }
             Spacer(Modifier.height(8.dp))
@@ -411,30 +421,45 @@ fun CreateEditEventSheet(
             }
 
             Spacer(Modifier.height(18.dp))
-            GoldPrimaryButton(
-                text = if (editingEvent == null) "Launch Event Workspace" else "Save Event Changes",
-                enabled = title.isNotBlank(),
-                onClick = {
-                    onSave(
-                        editingEvent?.id,
-                        title,
-                        selectedCatId,
-                        selectedCatLabel,
-                        clientName,
-                        clientPhone,
-                        venue,
-                        startDate,
-                        endDate,
-                        guestCountText.toIntOrNull() ?: 150,
-                        budgetText.toLongOrNull() ?: 0L,
-                        selectedModules.toList(),
-                        subEvents.toList()
-                    )
-                },
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .testTag("save_event_button")
-            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                TextButton(
+                    onClick = requestClose,
+                    modifier = Modifier
+                        .weight(0.35f)
+                        .height(48.dp)
+                        .testTag("cancel_event_button")
+                ) {
+                    Text("Cancel", color = tokens.textMuted, fontWeight = FontWeight.SemiBold)
+                }
+                GoldPrimaryButton(
+                    text = if (editingEvent == null) "Launch Event" else "Save Changes",
+                    enabled = title.isNotBlank(),
+                    onClick = {
+                        onSave(
+                            editingEvent?.id,
+                            title,
+                            selectedCatId,
+                            selectedCatLabel,
+                            clientName,
+                            clientPhone,
+                            venue,
+                            startDate,
+                            endDate,
+                            guestCountText.toIntOrNull() ?: 150,
+                            budgetText.toLongOrNull() ?: 0L,
+                            selectedModules.toList(),
+                            subEvents.toList()
+                        )
+                    },
+                    modifier = Modifier
+                        .weight(0.65f)
+                        .testTag("save_event_button")
+                )
+            }
             Spacer(Modifier.height(22.dp))
         }
     }

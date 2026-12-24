@@ -378,6 +378,20 @@ class EventDeskRepository(private val context: Context) {
         enqueueAndAudit("PETTY_CASH", entryId, "APPROVE", "Approved bill: ${target.title}", actor)
     }
 
+    suspend fun rejectPettyCash(entryId: String, actor: String) {
+        val list = pettyCashDao.observeAll().first()
+        val target = list.firstOrNull { it.id == entryId } ?: return
+        pettyCashDao.upsert(
+            target.copy(
+                isDeleted = true,
+                updatedAt = System.currentTimeMillis(),
+                updatedBy = actor,
+                syncStatus = SyncStatus.PENDING.name
+            )
+        )
+        enqueueAndAudit("PETTY_CASH", entryId, "REJECT", "Rejected bill: ${target.title}", actor)
+    }
+
     suspend fun addLibraryItem(type: String, name: String, subtitle: String, modulesCsv: String) {
         val now = System.currentTimeMillis()
         val id = "lib_${UUID.randomUUID().toString().take(8)}"

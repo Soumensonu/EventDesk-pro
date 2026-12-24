@@ -311,7 +311,7 @@ class EventDeskViewModel(application: Application) : AndroidViewModel(applicatio
                 toastMessage = if (role.isOwner) {
                     "Entered Owner Control Room (${SeedData.OWNER_BUSINESS_ID})"
                 } else {
-                    "RBAC Privacy Lock active — ${role.title}"
+                    "Switched to ${role.title} (privacy locked)"
                 }
             )
         }
@@ -454,6 +454,13 @@ class EventDeskViewModel(application: Application) : AndroidViewModel(applicatio
         viewModelScope.launch {
             repository.approvePettyCash(entryId, uiState.value.activeWorkspaceCode)
             showToast("Petty cash bill approved")
+        }
+    }
+
+    fun rejectPettyCash(entryId: String) {
+        viewModelScope.launch {
+            repository.rejectPettyCash(entryId, uiState.value.activeWorkspaceCode)
+            showToast("Petty cash bill rejected")
         }
     }
 

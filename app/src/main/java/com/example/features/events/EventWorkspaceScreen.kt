@@ -50,6 +50,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import android.content.Context
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDecoration
@@ -61,11 +63,24 @@ import com.example.core.i18n.AppLanguage
 import com.example.core.i18n.LocalizationEngine
 import com.example.core.library.MasterLibraryDefaults
 import com.example.core.types.EventRecord
+import com.example.core.types.MasterLibraryItem
 import com.example.core.types.ModuleId
 import com.example.core.types.TeamMember
 import com.example.feature.catering.ui.CateringDataState
 import com.example.feature.catering.ui.CateringTabScreen
 import com.example.feature.catering.ui.CateringViewModel
+import com.example.feature.checklists.RitualsChecklistsTabScreen
+import com.example.feature.finance.ui.EventFinanceTabScreen
+import com.example.feature.finance.ui.FinanceDataState
+import com.example.feature.finance.ui.FinanceViewModel
+import com.example.feature.logistics.ui.LodgingAndRoomsTabScreen
+import com.example.feature.logistics.ui.LogisticsDataState
+import com.example.feature.logistics.ui.LogisticsViewModel
+import com.example.feature.logistics.ui.TravelsAndFleetTabScreen
+import com.example.feature.printing.PrintingBrandingTabScreen
+import com.example.feature.stock.ui.EventStockChallanTabScreen
+import com.example.feature.stock.ui.StockDataState
+import com.example.feature.stock.ui.StockViewModel
 import com.example.features.toggles.SubFeatureDrawerSheet
 import com.example.ui.theme.CurrencyText
 import com.example.ui.theme.EventDeskTokens
@@ -79,8 +94,19 @@ import com.example.ui.theme.StatusPill
 @Composable
 fun EventWorkspaceScreen(
     event: EventRecord,
+    allEvents: List<EventRecord>,
     cateringState: CateringDataState,
     cateringViewModel: CateringViewModel,
+    stockState: StockDataState,
+    stockViewModel: StockViewModel,
+    logisticsState: LogisticsDataState,
+    logisticsViewModel: LogisticsViewModel,
+    financeState: FinanceDataState? = null,
+    financeViewModel: FinanceViewModel? = null,
+    masterLibrary: List<MasterLibraryItem>,
+    ownGodownGloballyEnabled: Boolean,
+    businessName: String,
+    businessId: String,
     activeActorCode: String,
     activeRoleName: String,
     isOwner: Boolean,
@@ -96,13 +122,20 @@ fun EventWorkspaceScreen(
     onAddChecklist: (String, ModuleId) -> Unit,
     onToggleSubFeature: (String, Boolean) -> Unit,
     onOpenRecipeStudio: () -> Unit,
+    onLogPettyCash: (title: String, amount: Long) -> Unit = { _, _ -> },
     onShareFeedback: (String) -> Unit
 ) {
     val tokens = EventDeskTokens.current
     BackHandler { onBack() }
 
     val activeModules = event.enabledModules.filter { it in enabledGlobalModules }
+    // Keep Stock & Challan reachable even when Own Godown is toggled OFF globally (100% Vendor-Rented mode)
+    val tabModules = remember(activeModules) {
+        if (activeModules.contains(ModuleId.GODOWN_STOCK)) activeModules
+        else activeModules + ModuleId.GODOWN_STOCK
+    }
     var selectedTab by remember(event.id) { mutableStateOf<ModuleId?>(null) } // null = Overview
+    var showFinanceTab by remember(event.id) { mutableStateOf(false) }
     var selectedSubEventLabel by remember(event.id) { mutableStateOf("All Sessions") }
     var showSubEventMenu by remember { mutableStateOf(false) }
     var showTier3DrawerFor by remember { mutableStateOf<ModuleId?>(null) }
@@ -259,15 +292,24 @@ fun EventWorkspaceScreen(
                     item {
                         WorkspaceTabPill(
                             label = "Overview",
-                            selected = selectedTab == null,
-                            onClick = { selectedTab = null }
+                            selected = selectedTab == null && !showFinanceTab,
+                            onClick = { showFinanceTab = false; selectedTab = null }
                         )
                     }
-                    items(activeModules, key = { it.name }) { mod ->
+                    if (isOwner && financeState != null && financeViewModel != null) {
+                        item {
+                            WorkspaceTabPill(
+                                label = "Finance",
+                                selected = showFinanceTab,
+                                onClick = { showFinanceTab = true; selectedTab = null }
+                            )
+                        }
+                    }
+                    items(tabModules, key = { it.name }) { mod ->
                         WorkspaceTabPill(
-                            label = mod.shortLabel,
-                            selected = selectedTab == mod,
-                            onClick = { selectedTab = mod }
+                            label = if (mod == ModuleId.GODOWN_STOCK && !ownGodownGloballyEnabled) "Rented Stock" else mod.shortLabel,
+                            selected = selectedTab == mod && !showFinanceTab,
+                            onClick = { showFinanceTab = false; selectedTab = mod }
                         )
                     }
                     if (isOwner) {
@@ -295,10 +337,25 @@ fun EventWorkspaceScreen(
         }
 
         // Body Content
-        if (selectedTab == null) {
+        if (showFinanceTab && isOwner && financeState != null && financeViewModel != null) {
+            EventFinanceTabScreen(
+                event = event,
+                businessName = businessName,
+                businessId = businessId,
+                activeActorCode = activeActorCode,
+                privacyMasked = privacyMasked,
+                shareLanguage = shareLanguage,
+                financeState = financeState,
+                financeViewModel = financeViewModel,
+                cateringState = cateringState,
+                stockState = stockState,
+                logisticsState = logisticsState,
+                onToast = onShareFeedback
+            )
+        } else if (selectedTab == null) {
             LazyColumn(
                 modifier = Modifier.fillMaxSize(),
-                contentPadding = PaddingValues(14.dp),
+                contentPadding = PaddingValues(start = 14.dp, end = 14.dp, top = 14.dp, bottom = 112.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 // Financial Snapshot ONLY visible for Owner
@@ -359,8 +416,21 @@ fun EventWorkspaceScreen(
                                             )
                                         }
                                         Spacer(Modifier.height(4.dp))
+                                        val liveSummary = when (mod) {
+                                            ModuleId.CATERING -> "${cateringState.sessionsForEvent(event.id).size} sessions"
+                                            ModuleId.GODOWN_STOCK -> "${stockState.allocationsForEvent(event.id).size} items • ${stockState.challansForEvent(event.id).size} challans"
+                                            ModuleId.LODGING_ROOMS -> "${logisticsState.guestsForEvent(event.id).size} guests • ${logisticsState.roomsForEvent(event.id).size} rooms"
+                                            ModuleId.TRAVELS_FLEET -> "${logisticsState.vehiclesForEvent(event.id).size} vehicles • ${logisticsState.tripsForEvent(event.id).size} trips"
+                                            ModuleId.PRINTING_BRANDING -> "${logisticsState.printingForEvent(event.id).size} orders"
+                                            ModuleId.RITUALS_CHECKLISTS -> "${logisticsState.checklistsForEvent(event.id).size} tasks"
+                                            else -> {
+                                                val done = event.checklist.count { it.moduleId == mod && it.done }
+                                                val total = event.checklist.count { it.moduleId == mod }
+                                                if (total > 0) "$done/$total tasks done" else "Active"
+                                            }
+                                        }
                                         Text(
-                                            text = "${mod.futureGroup} ready",
+                                            text = liveSummary,
                                             style = EventDeskTypography.labelSmall,
                                             color = StatusEmerald
                                         )
@@ -452,27 +522,87 @@ fun EventWorkspaceScreen(
                 onOpenRecipeStudio = onOpenRecipeStudio,
                 onToast = onShareFeedback
             )
-        } else if (selectedTab == ModuleId.CATERING) {
-            CateringTabScreen(
+        } else if (selectedTab == ModuleId.GODOWN_STOCK) {
+            EventStockChallanTabScreen(
                 event = event,
-                cateringState = cateringState,
-                viewModel = cateringViewModel,
+                allEvents = allEvents,
+                stockState = stockState,
+                viewModel = stockViewModel,
+                ownGodownGloballyEnabled = ownGodownGloballyEnabled,
+                businessName = businessName,
+                businessId = businessId,
                 isOwner = isOwner,
-                ownerFieldMode = ownerFieldMode,
                 activeActorCode = activeActorCode,
-                activeRoleName = activeRoleName,
                 privacyMasked = privacyMasked,
                 shareLanguage = shareLanguage,
                 onToggleSubFeature = onToggleSubFeature,
-                onOpenRecipeStudio = onOpenRecipeStudio,
+                onToast = onShareFeedback
+            )
+        } else if (selectedTab == ModuleId.LODGING_ROOMS) {
+            LodgingAndRoomsTabScreen(
+                event = event,
+                logisticsState = logisticsState,
+                viewModel = logisticsViewModel,
+                isOwner = isOwner,
+                activeActorCode = activeActorCode,
+                privacyMasked = privacyMasked,
+                shareLanguage = shareLanguage,
+                onToggleSubFeature = onToggleSubFeature,
+                onToast = onShareFeedback
+            )
+        } else if (selectedTab == ModuleId.TRAVELS_FLEET) {
+            TravelsAndFleetTabScreen(
+                event = event,
+                logisticsState = logisticsState,
+                viewModel = logisticsViewModel,
+                isOwner = isOwner,
+                activeActorCode = activeActorCode,
+                privacyMasked = privacyMasked,
+                shareLanguage = shareLanguage,
+                onToggleSubFeature = onToggleSubFeature,
+                onLogPettyCash = onLogPettyCash,
+                onToast = onShareFeedback
+            )
+        } else if (selectedTab == ModuleId.PRINTING_BRANDING) {
+            PrintingBrandingTabScreen(
+                event = event,
+                logisticsState = logisticsState,
+                viewModel = logisticsViewModel,
+                isOwner = isOwner,
+                activeActorCode = activeActorCode,
+                privacyMasked = privacyMasked,
+                shareLanguage = shareLanguage,
+                onToggleSubFeature = onToggleSubFeature,
+                onToast = onShareFeedback
+            )
+        } else if (selectedTab == ModuleId.RITUALS_CHECKLISTS) {
+            RitualsChecklistsTabScreen(
+                event = event,
+                logisticsState = logisticsState,
+                viewModel = logisticsViewModel,
+                masterLibrary = masterLibrary,
+                isOwner = isOwner,
+                activeActorCode = activeActorCode,
+                privacyMasked = privacyMasked,
+                onToggleSubFeature = onToggleSubFeature,
                 onToast = onShareFeedback
             )
         } else {
             val module = selectedTab!!
             val subFeatures = MasterLibraryDefaults.subFeaturesFor(module)
+            val isInfraModule = module == ModuleId.TENT || module == ModuleId.LIGHTING_SOUND || module == ModuleId.DECOR_FLORALS
+            val context = LocalContext.current
+            val notesPrefs = remember(context) { context.getSharedPreferences("eventdesk_module_notes", Context.MODE_PRIVATE) }
+            val noteKey = "notes_${event.id}_${module.name}"
+            var moduleNotes by remember(noteKey) { mutableStateOf(notesPrefs.getString(noteKey, "") ?: "") }
+            var moduleTaskText by remember(module) { mutableStateOf("") }
+            val moduleTasks = remember(event.checklist, module) { event.checklist.filter { it.moduleId == module } }
+            val allocCount = remember(stockState, event.id) { stockState.allocationsForEvent(event.id).size }
+            val challanCount = remember(stockState, event.id) { stockState.challansForEvent(event.id).size }
+
             LazyColumn(
                 modifier = Modifier.fillMaxSize(),
-                contentPadding = PaddingValues(14.dp),
+                contentPadding = PaddingValues(start = 14.dp, end = 14.dp, top = 14.dp, bottom = 112.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 item {
@@ -504,8 +634,116 @@ fun EventWorkspaceScreen(
                         }
                         Spacer(Modifier.height(12.dp))
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            StatusPill(label = "${module.futureGroup} SHELL", color = StatusEmerald, dotVisible = false)
+                            StatusPill(label = "${module.shortLabel.uppercase()} ACTIVE", color = StatusEmerald, dotVisible = false)
                             StatusPill(label = selectedSubEventLabel, color = tokens.goldAccent, dotVisible = false)
+                        }
+                        if (isInfraModule) {
+                            Spacer(Modifier.height(12.dp))
+                            Surface(
+                                shape = RoundedCornerShape(12.dp),
+                                color = tokens.chipFill,
+                                border = BorderStroke(1.dp, tokens.subtleBorder),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Column {
+                                        Text("Linked Stock & Challans", style = EventDeskTypography.labelSmall, color = tokens.textMuted)
+                                        Text("$allocCount items allocated • $challanCount challans", style = EventDeskTypography.titleMedium, color = tokens.textPrimary)
+                                    }
+                                }
+                            }
+                            Spacer(Modifier.height(10.dp))
+                            GoldPrimaryButton(
+                                text = "Open Stock & Challan",
+                                onClick = { selectedTab = ModuleId.GODOWN_STOCK },
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                        }
+                    }
+                }
+
+                if (isInfraModule) {
+                    item {
+                        Text(
+                            text = "${module.shortLabel} Tasks (${moduleTasks.count { it.done }}/${moduleTasks.size})",
+                            style = EventDeskTypography.titleLarge,
+                            color = tokens.textPrimary
+                        )
+                    }
+                    items(moduleTasks, key = { "mod_task_${it.id}" }) { item ->
+                        GlassCard(
+                            cornerRadius = 14.dp,
+                            goldBorder = false,
+                            onClick = { onToggleChecklist(item.id) },
+                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp)
+                        ) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Icon(
+                                    imageVector = if (item.done) Icons.Rounded.CheckCircle else Icons.Rounded.RadioButtonUnchecked,
+                                    contentDescription = null,
+                                    tint = if (item.done) StatusEmerald else tokens.textMuted,
+                                    modifier = Modifier.size(22.dp)
+                                )
+                                Spacer(Modifier.width(10.dp))
+                                Text(
+                                    text = item.title,
+                                    style = EventDeskTypography.bodyLarge.copy(
+                                        textDecoration = if (item.done) TextDecoration.LineThrough else TextDecoration.None
+                                    ),
+                                    color = if (item.done) tokens.textMuted else tokens.textPrimary,
+                                    modifier = Modifier.weight(1f)
+                                )
+                            }
+                        }
+                    }
+                    item {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            OutlinedTextField(
+                                value = moduleTaskText,
+                                onValueChange = { moduleTaskText = it },
+                                placeholder = { Text("Add ${module.shortLabel.lowercase()} task...") },
+                                singleLine = true,
+                                modifier = Modifier.weight(1f)
+                            )
+                            Surface(
+                                onClick = {
+                                    if (moduleTaskText.isNotBlank()) {
+                                        onAddChecklist(moduleTaskText, module)
+                                        moduleTaskText = ""
+                                    }
+                                },
+                                shape = RoundedCornerShape(14.dp),
+                                color = tokens.goldAccent,
+                                modifier = Modifier.minimumInteractiveComponentSize()
+                            ) {
+                                Icon(Icons.Rounded.Add, contentDescription = "Add module task", tint = Color(0xFF0B0F1A), modifier = Modifier.padding(12.dp))
+                            }
+                        }
+                    }
+                    item {
+                        GlassCard(cornerRadius = 18.dp, goldBorder = false, contentPadding = PaddingValues(14.dp)) {
+                            Text("Notes & Specs", style = EventDeskTypography.titleMedium, color = tokens.goldText)
+                            Spacer(Modifier.height(6.dp))
+                            OutlinedTextField(
+                                value = moduleNotes,
+                                onValueChange = { updated ->
+                                    moduleNotes = updated
+                                    notesPrefs.edit().putString(noteKey, updated).apply()
+                                },
+                                placeholder = { Text("Stage size, lighting truss specs, flower theme, setup timings...") },
+                                minLines = 3,
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                            Spacer(Modifier.height(4.dp))
+                            Text("Saved automatically on this device", style = EventDeskTypography.labelSmall, color = tokens.textMuted)
                         }
                     }
                 }
@@ -564,7 +802,7 @@ fun EventWorkspaceScreen(
                 }
                 Spacer(Modifier.height(14.dp))
                 GoldPrimaryButton(
-                    text = "Export PDF Brief (Preview)",
+                    text = "Share Event Brief",
                     onClick = {
                         onShareFeedback("Brief prepared in ${shareLanguage.englishName} for WhatsApp share")
                         showPdfShareDialog = false

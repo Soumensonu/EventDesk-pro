@@ -1,5 +1,7 @@
 package com.example
 
+import android.content.Intent
+import android.net.Uri
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -22,23 +24,39 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.example.core.db.SeedData
 import com.example.core.types.AppScreen
 import com.example.core.types.BottomNavDestination
+import com.example.core.types.ModuleId
+import com.example.core.types.UrgentActionItem
 import com.example.feature.catering.recipe.RecipeStudioScreen
 import com.example.feature.catering.ui.CateringDataState
 import com.example.feature.catering.ui.CateringViewModel
+import com.example.feature.finance.domain.LedgerCategory
+import com.example.feature.finance.ui.FinanceDataState
+import com.example.feature.finance.ui.FinanceViewModel
+import com.example.feature.finance.ui.LedgerHubScreen
+import com.example.feature.logistics.ui.LogisticsDataState
+import com.example.feature.logistics.ui.LogisticsViewModel
+import com.example.feature.stock.ui.GodownAndVendorScreen
+import com.example.feature.stock.ui.StockDataState
+import com.example.feature.stock.ui.StockViewModel
+import com.example.feature.sync.EvtsyncImportPreviewDialog
+import com.example.feature.sync.SyncHubSheet
+import com.example.feature.sync.SyncHubUiState
+import com.example.feature.sync.SyncHubViewModel
 import com.example.features.dashboard.OwnerDashboardScreen
 import com.example.features.events.CreateEditEventSheet
 import com.example.features.events.EventWorkspaceScreen
 import com.example.features.events.EventsListScreen
-import com.example.features.events.LedgerShellScreen
-import com.example.features.events.StockShellScreen
 import com.example.features.settings.SettingsScreen
 import com.example.features.splash.SplashScreen
 import com.example.features.toggles.BusinessModuleStudioScreen
@@ -52,23 +70,58 @@ import com.example.ui.theme.EventDeskTheme
 import com.example.ui.theme.EventDeskTokens
 
 class MainActivity : ComponentActivity() {
+    private val pendingImportUri = mutableStateOf<Uri?>(null)
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        captureImportIntent(intent)
         setContent {
             val viewModel: EventDeskViewModel = viewModel()
             val cateringViewModel: CateringViewModel = viewModel()
+            val stockViewModel: StockViewModel = viewModel()
+            val logisticsViewModel: LogisticsViewModel = viewModel()
+            val financeViewModel: FinanceViewModel = viewModel()
+            val syncViewModel: SyncHubViewModel = viewModel()
             val state by viewModel.uiState.collectAsStateWithLifecycle()
             val cateringState by cateringViewModel.state.collectAsStateWithLifecycle()
+            val stockState by stockViewModel.state.collectAsStateWithLifecycle()
+            val logisticsState by logisticsViewModel.state.collectAsStateWithLifecycle()
+            val financeState by financeViewModel.state.collectAsStateWithLifecycle()
+            val syncState by syncViewModel.state.collectAsStateWithLifecycle()
+            val incomingUri by pendingImportUri
 
             EventDeskTheme(darkTheme = state.prefs.isDarkTheme) {
                 EventDeskRoot(
                     viewModel = viewModel,
                     cateringViewModel = cateringViewModel,
+                    stockViewModel = stockViewModel,
+                    logisticsViewModel = logisticsViewModel,
+                    financeViewModel = financeViewModel,
+                    syncViewModel = syncViewModel,
                     state = state,
-                    cateringState = cateringState
+                    cateringState = cateringState,
+                    stockState = stockState,
+                    logisticsState = logisticsState,
+                    financeState = financeState,
+                    syncState = syncState,
+                    incomingImportUri = incomingUri,
+                    onConsumeImportUri = { pendingImportUri.value = null }
                 )
             }
+        }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        captureImportIntent(intent)
+    }
+
+    private fun captureImportIntent(intent: Intent?) {
+        if (intent?.action == Intent.ACTION_VIEW && intent.data != null) {
+            pendingImportUri.value = intent.data
+            intent.data = null
         }
     }
 }
@@ -77,11 +130,53 @@ class MainActivity : ComponentActivity() {
 private fun EventDeskRoot(
     viewModel: EventDeskViewModel,
     cateringViewModel: CateringViewModel,
+    stockViewModel: StockViewModel,
+    logisticsViewModel: LogisticsViewModel,
+    financeViewModel: FinanceViewModel,
+    syncViewModel: SyncHubViewModel,
     state: com.example.features.workspace.EventDeskUiState,
-    cateringState: CateringDataState
+    cateringState: CateringDataState,
+    stockState: StockDataState,
+    logisticsState: LogisticsDataState,
+    financeState: FinanceDataState,
+    syncState: SyncHubUiState,
+    incomingImportUri: Uri?,
+    onConsumeImportUri: () -> Unit
 ) {
     val tokens = EventDeskTokens.current
     val snackbarHostState = remember { SnackbarHostState() }
+    var showSyncHubSheet by remember { mutableStateOf(false) }
+    val ownGodownEnabled = state.enabledGlobalModules.contains(ModuleId.GODOWN_STOCK)
+    val seasonFinance = remember(state.events, financeState, cateringState, stockState, logisticsState) {
+        financeState.seasonSummary(state.events, cateringState, stockState, logisticsState)
+    }
+    val totalPendingPettyCash = state.pendingApprovalsCount + seasonFinance.pendingPettyCashApprovals
+    val supervisorWallet = remember(state.activeRole, financeState) {
+        val supName = state.teamMembers.firstOrNull { it.role == state.activeRole }?.name ?: state.activeRole.title
+        financeState.supervisorWallet(state.activeRole.name, supName)
+    }
+    val liveUrgentActions = remember(
+        stockState.inventory,
+        stockState.allocations,
+        totalPendingPettyCash,
+        ownGodownEnabled
+    ) {
+        buildList {
+            val deadlines = stockState.deadlinesAlertCount()
+            if (deadlines > 0) {
+                add(UrgentActionItem("return_due", "Return Deadline", deadlines, "AMBER"))
+            }
+            if (totalPendingPettyCash > 0) {
+                add(UrgentActionItem("petty_approvals", "Petty Cash Approvals", totalPendingPettyCash, "GOLD"))
+            }
+            if (ownGodownEnabled) {
+                val clashes = stockState.activeClashesCount(cleaningBufferEnabled = true)
+                if (clashes > 0) {
+                    add(UrgentActionItem("stock_clash", "Stock Clash", clashes, "CRIMSON"))
+                }
+            }
+        }
+    }
 
     LaunchedEffect(state.toastMessage) {
         val msg = state.toastMessage
@@ -89,6 +184,12 @@ private fun EventDeskRoot(
             snackbarHostState.showSnackbar(msg)
             viewModel.clearToast()
         }
+    }
+
+    LaunchedEffect(incomingImportUri) {
+        val uri = incomingImportUri ?: return@LaunchedEffect
+        syncViewModel.handleIncomingUri(uri, SeedData.OWNER_BUSINESS_ID)
+        onConsumeImportUri()
     }
 
     Box(
@@ -133,9 +234,16 @@ private fun EventDeskRoot(
                                 Box(modifier = Modifier.weight(1f)) {
                                     if (!state.isOwner) {
                                         when (state.activeBottomTab) {
-                                            BottomNavDestination.STOCK -> StockShellScreen(
-                                                state = state,
-                                                onOpenModuleStudio = viewModel::openModuleStudio
+                                            BottomNavDestination.STOCK -> GodownAndVendorScreen(
+                                                stockState = stockState,
+                                                viewModel = stockViewModel,
+                                                allEvents = state.events,
+                                                ownGodownGloballyEnabled = ownGodownEnabled,
+                                                isOwner = false,
+                                                activeActorCode = state.activeWorkspaceCode,
+                                                privacyMasked = true,
+                                                onOpenModuleStudio = viewModel::openModuleStudio,
+                                                onToast = viewModel::showToast
                                             )
                                             BottomNavDestination.EVENTS -> {
                                                 val assigned = listOfNotNull(state.supervisorAssignedEvent)
@@ -148,9 +256,32 @@ private fun EventDeskRoot(
                                                 state = state,
                                                 onOpenEvent = viewModel::openEventWorkspace,
                                                 onUploadBill = { title, amount ->
-                                                    viewModel.uploadPettyCashBill(title, amount, state.supervisorAssignedEvent?.id)
+                                                    val evId = state.supervisorAssignedEvent?.id ?: state.events.firstOrNull()?.id.orEmpty()
+                                                    val supName = state.teamMembers.firstOrNull { it.role == state.activeRole }?.name ?: state.activeRole.title
+                                                    if (evId.isNotBlank()) {
+                                                        financeViewModel.appendLedgerEntry(
+                                                            eventId = evId,
+                                                            partyType = "PETTY_CASH",
+                                                            partyId = state.activeRole.name,
+                                                            partyName = supName,
+                                                            direction = "EXPENSE",
+                                                            category = LedgerCategory.PETTY_CASH_SPEND.name,
+                                                            amount = amount,
+                                                            paymentMode = "CASH",
+                                                            referenceNote = title,
+                                                            billPhotoUri = null,
+                                                            isOwner = false,
+                                                            loggedByRole = state.activeRole.name,
+                                                            loggedByName = supName,
+                                                            actor = state.activeWorkspaceCode,
+                                                            onDone = viewModel::showToast
+                                                        )
+                                                    } else {
+                                                        viewModel.uploadPettyCashBill(title, amount, null)
+                                                    }
                                                 },
-                                                onQuickActionFeedback = viewModel::showToast
+                                                onQuickActionFeedback = viewModel::showToast,
+                                                walletSummary = supervisorWallet
                                             )
                                         }
                                     } else {
@@ -164,22 +295,49 @@ private fun EventDeskRoot(
                                                 onUrgentActionClick = { actionId ->
                                                     when (actionId) {
                                                         "petty_approvals" -> viewModel.selectBottomTab(BottomNavDestination.LEDGER)
-                                                        "stock_clash" -> viewModel.selectBottomTab(BottomNavDestination.STOCK)
-                                                        else -> viewModel.showToast("Return deadline reminders previewed in Group 4")
+                                                        "stock_clash", "return_due" -> viewModel.selectBottomTab(BottomNavDestination.STOCK)
+                                                        else -> viewModel.selectBottomTab(BottomNavDestination.STOCK)
                                                     }
-                                                }
+                                                },
+                                                urgentActionsOverride = liveUrgentActions,
+                                                liveTotalBudget = seasonFinance.totalReceivable.takeIf { state.events.isNotEmpty() },
+                                                liveTotalCollected = seasonFinance.totalCollected.takeIf { state.events.isNotEmpty() },
+                                                liveClientDues = seasonFinance.totalClientDues.takeIf { state.events.isNotEmpty() },
+                                                liveVendorPayables = seasonFinance.totalVendorPayables.takeIf { state.events.isNotEmpty() },
+                                                liveCollectionRatio = seasonFinance.collectionRatio.takeIf { state.events.isNotEmpty() },
+                                                liveNetProfitLoss = seasonFinance.netProfitLoss.takeIf { state.events.isNotEmpty() }
                                             )
                                             BottomNavDestination.EVENTS -> EventsListScreen(
                                                 state = state,
                                                 onOpenEvent = viewModel::openEventWorkspace
                                             )
-                                            BottomNavDestination.STOCK -> StockShellScreen(
-                                                state = state,
-                                                onOpenModuleStudio = viewModel::openModuleStudio
+                                            BottomNavDestination.STOCK -> GodownAndVendorScreen(
+                                                stockState = stockState,
+                                                viewModel = stockViewModel,
+                                                allEvents = state.events,
+                                                ownGodownGloballyEnabled = ownGodownEnabled,
+                                                isOwner = true,
+                                                activeActorCode = state.activeWorkspaceCode,
+                                                privacyMasked = state.prefs.privacyMasked,
+                                                onOpenModuleStudio = viewModel::openModuleStudio,
+                                                onToast = viewModel::showToast
                                             )
-                                            BottomNavDestination.LEDGER -> LedgerShellScreen(
+                                            BottomNavDestination.LEDGER -> LedgerHubScreen(
                                                 state = state,
-                                                onApprovePettyCash = viewModel::approvePettyCash
+                                                financeState = financeState,
+                                                financeViewModel = financeViewModel,
+                                                cateringState = cateringState,
+                                                stockState = stockState,
+                                                logisticsState = logisticsState,
+                                                onApproveLegacyPettyCash = viewModel::approvePettyCash,
+                                                onRejectLegacyPettyCash = viewModel::rejectPettyCash,
+                                                onSyncLogisticsEvent = { evId ->
+                                                    logisticsViewModel.syncToEventFinance(evId, state.activeWorkspaceCode) { msg ->
+                                                        viewModel.showToast(msg)
+                                                    }
+                                                },
+                                                onOpenEvent = viewModel::openEventWorkspace,
+                                                onToast = viewModel::showToast
                                             )
                                         }
                                     }
@@ -203,8 +361,19 @@ private fun EventDeskRoot(
                         if (event != null) {
                             EventWorkspaceScreen(
                                 event = event,
+                                allEvents = state.events,
                                 cateringState = cateringState,
                                 cateringViewModel = cateringViewModel,
+                                stockState = stockState,
+                                stockViewModel = stockViewModel,
+                                logisticsState = logisticsState,
+                                logisticsViewModel = logisticsViewModel,
+                                financeState = financeState,
+                                financeViewModel = financeViewModel,
+                                masterLibrary = state.masterLibrary,
+                                ownGodownGloballyEnabled = ownGodownEnabled,
+                                businessName = "EventDesk Pro",
+                                businessId = SeedData.OWNER_BUSINESS_ID,
                                 activeActorCode = state.activeWorkspaceCode,
                                 activeRoleName = state.activeRole.name,
                                 isOwner = state.isOwner,
@@ -220,6 +389,26 @@ private fun EventDeskRoot(
                                 onAddChecklist = { text, mod -> viewModel.addChecklistItem(event.id, text, mod) },
                                 onToggleSubFeature = { key, on -> viewModel.toggleSubFeature(event.id, key, on) },
                                 onOpenRecipeStudio = { viewModel.openRecipeStudio(AppScreen.EVENT_WORKSPACE) },
+                                onLogPettyCash = { title, amount ->
+                                    val actorName = state.teamMembers.firstOrNull { it.role == state.activeRole }?.name ?: state.activeRole.title
+                                    financeViewModel.appendLedgerEntry(
+                                        eventId = event.id,
+                                        partyType = "PETTY_CASH",
+                                        partyId = state.activeRole.name,
+                                        partyName = actorName,
+                                        direction = "EXPENSE",
+                                        category = LedgerCategory.PETTY_CASH_SPEND.name,
+                                        amount = amount,
+                                        paymentMode = "CASH",
+                                        referenceNote = title,
+                                        billPhotoUri = null,
+                                        isOwner = state.isOwner,
+                                        loggedByRole = state.activeRole.name,
+                                        loggedByName = actorName,
+                                        actor = state.activeWorkspaceCode,
+                                        onDone = viewModel::showToast
+                                    )
+                                },
                                 onShareFeedback = viewModel::showToast
                             )
                         } else {
@@ -248,7 +437,8 @@ private fun EventDeskRoot(
                             onTriggerSync = viewModel::triggerSync,
                             onAddLibraryItem = viewModel::addMasterLibraryItem,
                             onResetLibrary = viewModel::resetMasterLibrary,
-                            onAddTeamMember = viewModel::addTeamMember
+                            onAddTeamMember = viewModel::addTeamMember,
+                            onOpenSyncHub = { showSyncHubSheet = true }
                         )
                     }
 
@@ -302,6 +492,43 @@ private fun EventDeskRoot(
                     enabledGlobalModules = state.enabledGlobalModules,
                     onSave = viewModel::saveOrCreateEvent,
                     onDismiss = viewModel::closeCreateEventSheet
+                )
+            }
+
+            if (showSyncHubSheet) {
+                SyncHubSheet(
+                    syncState = syncState,
+                    syncViewModel = syncViewModel,
+                    isOwner = state.isOwner,
+                    activeRoleName = state.activeRole.name,
+                    activeSubId = state.activeWorkspaceCode,
+                    validSubIds = state.teamMembers.map { it.accessCode }.toSet(),
+                    selectedEventId = state.selectedEventId ?: state.events.firstOrNull()?.id,
+                    teamSyncGloballyEnabled = ModuleId.TEAM_SYNC in state.enabledGlobalModules,
+                    onToast = viewModel::showToast,
+                    onDismiss = { showSyncHubSheet = false }
+                )
+            }
+
+            if (syncState.importPreview != null || syncState.importError != null) {
+                EvtsyncImportPreviewDialog(
+                    syncState = syncState,
+                    receiverIsOwner = state.isOwner,
+                    actor = state.activeWorkspaceCode,
+                    onRetryDecrypt = { passcode ->
+                        val bytes = syncState.incomingEncryptedBytes
+                        if (bytes != null) {
+                            syncViewModel.inspectEncryptedBytes(bytes, passcode)
+                        }
+                    },
+                    onConfirmMerge = {
+                        syncViewModel.commitImportMerge(
+                            receiverIsOwner = state.isOwner,
+                            actor = state.activeWorkspaceCode,
+                            onDone = viewModel::showToast
+                        )
+                    },
+                    onDismiss = syncViewModel::dismissImportPreview
                 )
             }
 

@@ -34,12 +34,14 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.example.core.types.ModuleId
+import com.example.feature.logistics.ui.LogisticsDataState
 import com.example.features.dashboard.EventFeedCard
 import com.example.features.workspace.EventDeskUiState
 import com.example.ui.theme.CurrencyText
 import com.example.ui.theme.EventDeskTokens
 import com.example.ui.theme.EventDeskTypography
 import com.example.ui.theme.GlassCard
+import com.example.ui.theme.GoldPrimaryButton
 import com.example.ui.theme.StatusAmber
 import com.example.ui.theme.StatusCrimson
 import com.example.ui.theme.StatusEmerald
@@ -102,7 +104,7 @@ fun StockShellScreen(
     ) {
         item {
             Text("Godown & Stock", style = EventDeskTypography.displayMedium, color = tokens.textPrimary)
-            Text("Group 4 inventory & clash engine preview", style = EventDeskTypography.labelMedium, color = tokens.textMuted)
+            Text("Inventory & double-booking tracker", style = EventDeskTypography.labelMedium, color = tokens.textMuted)
         }
 
         if (!godownEnabled) {
@@ -161,7 +163,9 @@ fun StockShellScreen(
 @Composable
 fun LedgerShellScreen(
     state: EventDeskUiState,
-    onApprovePettyCash: (String) -> Unit
+    onApprovePettyCash: (String) -> Unit,
+    logisticsState: LogisticsDataState? = null,
+    onSyncLogisticsEvent: (String) -> Unit = {}
 ) {
     val tokens = EventDeskTokens.current
     val pendingBills = state.pettyCash.filter { !it.isCredit && !it.approved }
@@ -173,7 +177,7 @@ fun LedgerShellScreen(
     ) {
         item {
             Text("Ledger & Approvals", style = EventDeskTypography.displayMedium, color = tokens.textPrimary)
-            Text("Live petty cash approvals & season cashflow", style = EventDeskTypography.labelMedium, color = tokens.textMuted)
+            Text("Live petty cash approvals, P&L & season cashflow", style = EventDeskTypography.labelMedium, color = tokens.textMuted)
         }
         item {
             GlassCard(cornerRadius = 20.dp, strong = true, contentPadding = PaddingValues(16.dp)) {
@@ -184,6 +188,40 @@ fun LedgerShellScreen(
                 }
                 Spacer(Modifier.height(6.dp))
                 CurrencyText(state.totalClientDues, state.prefs.privacyMasked, EventDeskTypography.displayMedium, tokens.goldText)
+            }
+        }
+        if (logisticsState != null && state.isOwner && state.events.isNotEmpty()) {
+            item {
+                Text("Logistics, Fleet & Printing P&L", style = EventDeskTypography.titleLarge, color = tokens.textPrimary)
+            }
+            items(state.events, key = { "pnl_${it.id}" }) { ev ->
+                val summary = logisticsState.financeSummaryForEvent(ev.id)
+                if (summary.lodgingTotal > 0L || summary.travelsTotal > 0L || summary.printingVendorTotal > 0L || summary.printingClientTotal > 0L) {
+                    GlassCard(cornerRadius = 18.dp, goldBorder = true, contentPadding = PaddingValues(14.dp)) {
+                        Text(ev.title, style = EventDeskTypography.titleMedium, color = tokens.goldText)
+                        Spacer(Modifier.height(6.dp))
+                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                            Column {
+                                Text("Lodging", style = EventDeskTypography.labelSmall, color = tokens.textMuted)
+                                CurrencyText(summary.lodgingTotal, state.prefs.privacyMasked, EventDeskTypography.labelLarge, tokens.textPrimary, compact = true)
+                            }
+                            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                Text("Fleet", style = EventDeskTypography.labelSmall, color = tokens.textMuted)
+                                CurrencyText(summary.travelsTotal, state.prefs.privacyMasked, EventDeskTypography.labelLarge, tokens.textPrimary, compact = true)
+                            }
+                            Column(horizontalAlignment = Alignment.End) {
+                                Text("Print Margin", style = EventDeskTypography.labelSmall, color = tokens.textMuted)
+                                CurrencyText(summary.printingProfit, state.prefs.privacyMasked, EventDeskTypography.labelLarge, StatusEmerald, compact = true)
+                            }
+                        }
+                        Spacer(Modifier.height(10.dp))
+                        GoldPrimaryButton(
+                            text = "Sync to Event Finance / Client Bill",
+                            onClick = { onSyncLogisticsEvent(ev.id) },
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                    }
+                }
             }
         }
         item {

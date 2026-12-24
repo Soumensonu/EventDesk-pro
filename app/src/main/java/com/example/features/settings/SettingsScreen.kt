@@ -14,12 +14,14 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
@@ -70,6 +72,8 @@ import com.example.ui.theme.GoldPrimaryButton
 import com.example.ui.theme.StatusAmber
 import com.example.ui.theme.StatusEmerald
 import com.example.ui.theme.StatusPill
+import androidx.compose.material3.OutlinedButton
+import com.example.ui.components.EventDeskDropdownField
 import com.example.ui.theme.StatusSapphire
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -85,7 +89,8 @@ fun SettingsScreen(
     onTriggerSync: (SyncTransportType) -> Unit,
     onAddLibraryItem: (String, String, String, String) -> Unit,
     onResetLibrary: () -> Unit,
-    onAddTeamMember: (String, AppRole, String, Boolean, String?) -> Unit
+    onAddTeamMember: (String, AppRole, String, Boolean, String?) -> Unit,
+    onOpenSyncHub: () -> Unit = {}
 ) {
     val tokens = EventDeskTokens.current
     var showLibraryDialog by remember { mutableStateOf(false) }
@@ -118,7 +123,7 @@ fun SettingsScreen(
 
         LazyColumn(
             modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
+            contentPadding = PaddingValues(start = 14.dp, end = 14.dp, top = 8.dp, bottom = 96.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             // 1. Tier 1 Business Module Studio entry
@@ -143,7 +148,7 @@ fun SettingsScreen(
                         Spacer(Modifier.width(12.dp))
                         Column(modifier = Modifier.weight(1f)) {
                             Text("Business Module Studio", style = EventDeskTypography.titleLarge, color = tokens.textPrimary)
-                            Text("Tier 1 • ${state.enabledGlobalModules.size}/10 modules enabled globally", style = EventDeskTypography.labelMedium, color = tokens.textMuted)
+                            Text("${state.enabledGlobalModules.size}/10 modules enabled globally", style = EventDeskTypography.labelMedium, color = tokens.textMuted)
                         }
                         Icon(Icons.AutoMirrored.Rounded.ArrowForward, contentDescription = null, tint = tokens.goldAccent)
                     }
@@ -189,58 +194,23 @@ fun SettingsScreen(
                         Text("Pan-India 8-Language Engine", style = EventDeskTypography.titleLarge, color = tokens.textPrimary)
                     }
                     Spacer(Modifier.height(10.dp))
-                    Text("DEVICE APP UI LANGUAGE", style = EventDeskTypography.labelSmall, color = tokens.textMuted)
-                    Spacer(Modifier.height(6.dp))
-                    FlowRow(
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        AppLanguage.entries.forEach { lang ->
-                            val selected = state.prefs.uiLanguage == lang
-                            Surface(
-                                onClick = { onSelectUiLanguage(lang) },
-                                shape = RoundedCornerShape(12.dp),
-                                color = if (selected) tokens.goldAccent else tokens.chipFill,
-                                border = BorderStroke(1.dp, if (selected) tokens.goldAccent else tokens.subtleBorder),
-                                modifier = Modifier
-                                    .minimumInteractiveComponentSize()
-                                    .testTag("ui_lang_${lang.code}")
-                            ) {
-                                Text(
-                                    text = lang.nativeName,
-                                    style = EventDeskTypography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
-                                    color = if (selected) Color(0xFF0B0F1A) else tokens.textPrimary,
-                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
-                                )
-                            }
-                        }
-                    }
-
-                    Spacer(Modifier.height(14.dp))
-                    Text("DOCUMENT / WHATSAPP SHARE LANGUAGE", style = EventDeskTypography.labelSmall, color = tokens.textMuted)
-                    Spacer(Modifier.height(6.dp))
-                    FlowRow(
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        AppLanguage.entries.forEach { lang ->
-                            val selected = state.prefs.shareLanguage == lang
-                            Surface(
-                                onClick = { onSelectShareLanguage(lang) },
-                                shape = RoundedCornerShape(12.dp),
-                                color = if (selected) StatusEmerald.copy(alpha = 0.25f) else tokens.chipFill,
-                                border = BorderStroke(1.dp, if (selected) StatusEmerald else tokens.subtleBorder),
-                                modifier = Modifier.minimumInteractiveComponentSize()
-                            ) {
-                                Text(
-                                    text = lang.nativeName,
-                                    style = EventDeskTypography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
-                                    color = if (selected) StatusEmerald else tokens.textPrimary,
-                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
-                                )
-                            }
-                        }
-                    }
+                    EventDeskDropdownField(
+                        label = "App UI Language",
+                        selectedText = "${state.prefs.uiLanguage.nativeName} (${state.prefs.uiLanguage.englishName})",
+                        options = AppLanguage.entries,
+                        optionLabel = { "${it.nativeName} (${it.englishName})" },
+                        onSelect = onSelectUiLanguage,
+                        testTag = "ui_language_dropdown"
+                    )
+                    Spacer(Modifier.height(12.dp))
+                    EventDeskDropdownField(
+                        label = "Document & WhatsApp Share Language",
+                        selectedText = "${state.prefs.shareLanguage.nativeName} (${state.prefs.shareLanguage.englishName})",
+                        options = AppLanguage.entries,
+                        optionLabel = { "${it.nativeName} (${it.englishName})" },
+                        onSelect = onSelectShareLanguage,
+                        testTag = "share_language_dropdown"
+                    )
                 }
             }
 
@@ -299,11 +269,12 @@ fun SettingsScreen(
                 }
             }
 
-            // 5. Sync Hub Preview (3 server-free + dormant cloud stub)
+            // 5. Live Triple-Mode Sync Hub (3 server-free + dormant cloud stub)
             item {
                 GlassCard(
                     cornerRadius = 20.dp,
                     strong = true,
+                    onClick = onOpenSyncHub,
                     contentPadding = PaddingValues(16.dp),
                     modifier = Modifier.testTag("sync_hub_card")
                 ) {
@@ -315,17 +286,17 @@ fun SettingsScreen(
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Icon(Icons.Rounded.Sync, contentDescription = null, tint = tokens.goldText)
                             Spacer(Modifier.width(8.dp))
-                            Text("Sync Hub Preview", style = EventDeskTypography.titleLarge, color = tokens.textPrimary)
+                            Text("Team Sync & Backup", style = EventDeskTypography.titleLarge, color = tokens.textPrimary)
                         }
                         StatusPill(
-                            label = "${state.pendingOutboxCount} OUTBOX",
+                            label = "${state.pendingOutboxCount} PENDING",
                             color = if (state.pendingOutboxCount > 0) StatusAmber else StatusEmerald,
                             dotVisible = false
                         )
                     }
                     Spacer(Modifier.height(4.dp))
                     Text(
-                        text = "Audit Logs: ${state.auditLogs.size} recorded locally • Cloud Flag: ${CloudConfig.ENABLE_CLOUD_BACKEND}",
+                        text = "Encrypted backup • Optional Cloud Sync (${if (CloudConfig.ENABLE_CLOUD_BACKEND) "On" else "Off"})",
                         style = EventDeskTypography.labelMedium,
                         color = tokens.textMuted
                     )
@@ -334,7 +305,9 @@ fun SettingsScreen(
                     SyncTransportType.entries.forEach { transport ->
                         val isCloudDormant = transport == SyncTransportType.CLOUD_DATABASE && !CloudConfig.ENABLE_CLOUD_BACKEND
                         Surface(
-                            onClick = { onTriggerSync(transport) },
+                            onClick = {
+                                if (isCloudDormant) onTriggerSync(transport) else onOpenSyncHub()
+                            },
                             shape = RoundedCornerShape(14.dp),
                             color = tokens.chipFill,
                             border = BorderStroke(
@@ -373,6 +346,61 @@ fun SettingsScreen(
                             }
                         }
                     }
+
+                    Spacer(Modifier.height(10.dp))
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            OutlinedButton(
+                                onClick = onOpenSyncHub,
+                                modifier = Modifier.weight(1f).minimumInteractiveComponentSize()
+                            ) {
+                                Text("Export / Share .evtsync", style = EventDeskTypography.labelSmall.copy(fontWeight = FontWeight.Bold), color = tokens.goldText, maxLines = 1)
+                            }
+                            OutlinedButton(
+                                onClick = onOpenSyncHub,
+                                modifier = Modifier.weight(1f).minimumInteractiveComponentSize()
+                            ) {
+                                Text("Import .evtsync File", style = EventDeskTypography.labelSmall.copy(fontWeight = FontWeight.Bold), color = tokens.goldText, maxLines = 1)
+                            }
+                        }
+                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            OutlinedButton(
+                                onClick = onOpenSyncHub,
+                                modifier = Modifier.weight(1f).minimumInteractiveComponentSize()
+                            ) {
+                                Text("Start Local Wi-Fi QR Server", style = EventDeskTypography.labelSmall.copy(fontWeight = FontWeight.Bold), color = tokens.textPrimary, maxLines = 1)
+                            }
+                            OutlinedButton(
+                                onClick = onOpenSyncHub,
+                                modifier = Modifier.weight(1f).minimumInteractiveComponentSize()
+                            ) {
+                                Text("Full Encrypted Backup", style = EventDeskTypography.labelSmall.copy(fontWeight = FontWeight.Bold), color = tokens.textPrimary, maxLines = 1)
+                            }
+                        }
+                        OutlinedButton(
+                            onClick = onOpenSyncHub,
+                            modifier = Modifier.fillMaxWidth().minimumInteractiveComponentSize()
+                        ) {
+                            Text("Personal Google Drive Settings", style = EventDeskTypography.labelMedium.copy(fontWeight = FontWeight.SemiBold), color = tokens.textPrimary)
+                        }
+                    }
+
+                    Spacer(Modifier.height(10.dp))
+                    GoldPrimaryButton(
+                        text = "Open Team Sync & Backup Hub",
+                        onClick = onOpenSyncHub,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("open_live_sync_hub_button"),
+                        leadingContent = {
+                            Icon(
+                                imageVector = Icons.Rounded.Sync,
+                                contentDescription = null,
+                                tint = Color(0xFF0B0F1A),
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
+                    )
                 }
             }
 
@@ -408,6 +436,7 @@ private fun MasterLibraryDialog(
     val tokens = EventDeskTokens.current
     var name by remember { mutableStateOf("") }
     var subtitle by remember { mutableStateOf("") }
+    var selectedType by remember { mutableStateOf("CHECKLIST") }
 
     Dialog(onDismissRequest = onDismiss) {
         GlassCard(cornerRadius = 22.dp, strong = true, contentPadding = PaddingValues(18.dp)) {
@@ -423,29 +452,57 @@ private fun MasterLibraryDialog(
                     Text("Reset", color = StatusAmber)
                 }
             }
-            Text("Zero-constant local DB templates for categories, presets & checklists.", style = EventDeskTypography.labelMedium, color = tokens.textMuted)
+            Text("Customizable templates for categories, presets & checklists.", style = EventDeskTypography.labelMedium, color = tokens.textMuted)
             Spacer(Modifier.height(10.dp))
 
-            state.masterLibrary.take(6).forEach { item ->
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(vertical = 4.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween
-                ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(item.name, style = EventDeskTypography.titleMedium, color = tokens.textPrimary)
-                        Text(item.subtitle, style = EventDeskTypography.labelMedium, color = tokens.textMuted, maxLines = 1)
+            LazyColumn(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(max = 200.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                items(state.masterLibrary, key = { it.id }) { item ->
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = 4.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(item.name, style = EventDeskTypography.titleMedium, color = tokens.textPrimary)
+                            Text(item.subtitle, style = EventDeskTypography.labelMedium, color = tokens.textMuted, maxLines = 1)
+                        }
+                        StatusPill(label = item.type, color = tokens.goldAccent, dotVisible = false)
                     }
-                    StatusPill(label = item.type, color = tokens.goldAccent, dotVisible = false)
                 }
             }
 
             Spacer(Modifier.height(10.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                listOf("CHECKLIST", "CATEGORY").forEach { t ->
+                    val chosen = selectedType == t
+                    Surface(
+                        onClick = { selectedType = t },
+                        shape = RoundedCornerShape(50),
+                        color = if (chosen) tokens.goldAccent else tokens.chipFill,
+                        border = BorderStroke(1.dp, if (chosen) tokens.goldAccent else tokens.subtleBorder),
+                        modifier = Modifier.minimumInteractiveComponentSize()
+                    ) {
+                        Text(
+                            text = if (t == "CHECKLIST") "Checklist Template" else "Event Category",
+                            style = EventDeskTypography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                            color = if (chosen) Color(0xFF0B0F1A) else tokens.textPrimary,
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
+                        )
+                    }
+                }
+            }
+            Spacer(Modifier.height(8.dp))
             OutlinedTextField(
                 value = name,
                 onValueChange = { name = it },
-                label = { Text("New Category Name") },
+                label = { Text(if (selectedType == "CHECKLIST") "Checklist Task Title" else "New Category Name") },
                 singleLine = true,
                 modifier = Modifier.fillMaxWidth()
             )
@@ -453,7 +510,7 @@ private fun MasterLibraryDialog(
             OutlinedTextField(
                 value = subtitle,
                 onValueChange = { subtitle = it },
-                label = { Text("Short description") },
+                label = { Text(if (selectedType == "CHECKLIST") "Timing / Dependency note" else "Short description") },
                 singleLine = true,
                 modifier = Modifier.fillMaxWidth()
             )
@@ -462,7 +519,8 @@ private fun MasterLibraryDialog(
                 text = "Add to Master Library",
                 enabled = name.isNotBlank(),
                 onClick = {
-                    onAdd("CATEGORY", name, subtitle, "CATERING,DECOR_FLORALS,LIGHTING_SOUND")
+                    val modules = if (selectedType == "CHECKLIST") "RITUALS_CHECKLISTS" else "CATERING,DECOR_FLORALS,LIGHTING_SOUND"
+                    onAdd(selectedType, name, subtitle, modules)
                     name = ""
                     subtitle = ""
                 },

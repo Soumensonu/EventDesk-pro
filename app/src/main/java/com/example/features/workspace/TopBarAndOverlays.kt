@@ -366,12 +366,13 @@ fun WorkspaceSwitcherSheet(
     onDismiss: () -> Unit
 ) {
     val tokens = EventDeskTokens.current
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val sheetState = com.example.ui.components.rememberNonSwipeDismissSheetState()
     BackHandler { onDismiss() }
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
+        dragHandle = null,
         containerColor = tokens.bgBottom,
         contentColor = tokens.textPrimary
     ) {
@@ -379,26 +380,21 @@ fun WorkspaceSwitcherSheet(
             modifier = Modifier
                 .fillMaxWidth()
                 .navigationBarsPadding()
-                .padding(horizontal = 18.dp, vertical = 8.dp)
+                .padding(horizontal = 18.dp, vertical = 14.dp)
         ) {
-            Text(
-                text = "Workspace Switcher (RBAC)",
-                style = EventDeskTypography.headlineLarge,
-                color = tokens.goldText
+            com.example.ui.components.ModalSheetHeader(
+                title = "Switch Role / Workspace",
+                subtitle = "Owner full control or staff field access — no logout needed.",
+                onClose = onDismiss,
+                closeTestTag = "workspace_switcher_close"
             )
-            Spacer(Modifier.height(4.dp))
-            Text(
-                text = "Preview Owner Supreme Control or Supervisor Privacy-Locked Sub-IDs instantly — no logout needed.",
-                style = EventDeskTypography.bodyMedium,
-                color = tokens.textMuted
-            )
-            Spacer(Modifier.height(16.dp))
+            Spacer(Modifier.height(10.dp))
 
             // Owner Workspace
             WorkspaceRoleOptionCard(
                 title = "Owner Control Room",
-                subtitle = "Master Business ID: EDP-4829 • 100% access",
-                badge = "SUPREME",
+                subtitle = "Master Business ID: EDP-4829 • Full access",
+                badge = "OWNER",
                 badgeColor = tokens.goldAccent,
                 selected = activeRole == AppRole.OWNER,
                 icon = Icons.Rounded.AdminPanelSettings,
@@ -408,7 +404,7 @@ fun WorkspaceSwitcherSheet(
 
             Spacer(Modifier.height(12.dp))
             Text(
-                text = "SUPERVISOR SUB-ID PREVIEW (PRIVACY LOCKED)",
+                text = "STAFF FIELD ACCESS (PRIVACY LOCKED)",
                 style = EventDeskTypography.labelSmall,
                 color = tokens.textMuted
             )
@@ -424,7 +420,7 @@ fun WorkspaceSwitcherSheet(
                 WorkspaceRoleOptionCard(
                     title = role.title,
                     subtitle = "${member?.name ?: "Staff"} • ${member?.accessCode ?: role.badge} • ${member?.expiresInLabel ?: ""}",
-                    badge = if (role.isTemporary) "48H TEMP" else "SUB-ID",
+                    badge = if (role.isTemporary) "48H TEMP" else "STAFF",
                     badgeColor = if (role.isTemporary) StatusAmber else StatusSapphire,
                     selected = activeRole == role,
                     icon = if (role.isTemporary) Icons.Rounded.Lock else Icons.Rounded.Badge,
@@ -433,7 +429,12 @@ fun WorkspaceSwitcherSheet(
                 )
                 Spacer(Modifier.height(8.dp))
             }
-            Spacer(Modifier.height(16.dp))
+            Spacer(Modifier.height(6.dp))
+            com.example.ui.components.ModalSheetCancelBanner(
+                label = "Done",
+                onClick = onDismiss
+            )
+            Spacer(Modifier.height(8.dp))
         }
     }
 }

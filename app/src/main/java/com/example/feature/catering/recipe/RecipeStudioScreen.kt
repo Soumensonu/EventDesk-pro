@@ -67,6 +67,10 @@ import com.example.feature.catering.domain.RecipeCategory
 import com.example.feature.catering.domain.RegionTag
 import com.example.feature.catering.domain.ShopCategory
 import com.example.feature.catering.ui.CateringDataState
+import com.example.ui.components.DiscardChangesDialog
+import com.example.ui.components.EventDeskDropdownField
+import com.example.ui.components.ModalSheetHeader
+import com.example.ui.components.rememberNonSwipeDismissSheetState
 import com.example.ui.theme.EventDeskTokens
 import com.example.ui.theme.EventDeskTypography
 import com.example.ui.theme.GlassCard
@@ -171,7 +175,7 @@ fun RecipeStudioScreen(
 
         LazyColumn(
             modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(14.dp),
+            contentPadding = PaddingValues(start = 14.dp, end = 14.dp, top = 14.dp, bottom = 96.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             items(filtered, key = { it.id }) { recipe ->
@@ -251,27 +255,32 @@ private fun FilterChipPill(label: String, selected: Boolean, onClick: () -> Unit
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
+private val COMMON_UNITS = listOf("kg", "g", "L", "ml", "pcs", "pkt", "dozen", "box", "bundle", "tin")
+
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun RecipeEditorSheet(
+internal fun RecipeEditorSheet(
     editing: RecipeMasterEntity?,
     existingIngredients: List<RecipeIngredientEntity>,
     onSave: (RecipeMasterEntity, List<RecipeIngredientEntity>) -> Unit,
-    onDismiss: () -> Unit
+    onDismiss: () -> Unit,
+    primaryButtonLabel: String = "Save Recipe"
 ) {
     val tokens = EventDeskTokens.current
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-    var name by remember { mutableStateOf(editing?.name ?: "") }
-    var baseGuestsText by remember { mutableStateOf((editing?.baseGuestCount ?: 100).toString()) }
-    var category by remember {
-        mutableStateOf(runCatching { RecipeCategory.valueOf(editing?.category ?: "") }.getOrDefault(RecipeCategory.MAIN_COURSE))
-    }
-    var region by remember {
-        mutableStateOf(runCatching { RegionTag.valueOf(editing?.regionTag ?: "") }.getOrDefault(RegionTag.PAN_INDIA))
-    }
-    var diet by remember {
-        mutableStateOf(runCatching { DietTag.valueOf(editing?.dietTag ?: "") }.getOrDefault(DietTag.ALL))
-    }
+    val sheetState = rememberNonSwipeDismissSheetState()
+
+    val initName = editing?.name ?: ""
+    val initBase = (editing?.baseGuestCount ?: 100).toString()
+    val initCategory = runCatching { RecipeCategory.valueOf(editing?.category ?: "") }.getOrDefault(RecipeCategory.MAIN_COURSE)
+    val initRegion = runCatching { RegionTag.valueOf(editing?.regionTag ?: "") }.getOrDefault(RegionTag.PAN_INDIA)
+    val initDiet = runCatching { DietTag.valueOf(editing?.dietTag ?: "") }.getOrDefault(DietTag.ALL)
+
+    var name by remember { mutableStateOf(initName) }
+    var baseGuestsText by remember { mutableStateOf(initBase) }
+    var category by remember { mutableStateOf(initCategory) }
+    var region by remember { mutableStateOf(initRegion) }
+    var diet by remember { mutableStateOf(initDiet) }
+    var showDiscard by remember { mutableStateOf(false) }
 
     val draftIngredients = remember {
         mutableStateListOf<RecipeIngredientEntity>().apply {
@@ -296,35 +305,103 @@ private fun RecipeEditorSheet(
         }
     }
 
-    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = sheetState, containerColor = tokens.bgBottom) {
+    val isDirty = name != initName ||
+        baseGuestsText != initBase ||
+        category != initCategory ||
+        region != initRegion ||
+        diet != initDiet ||
+        draftIngredients.any { it.ingredientName.isNotBlank() && editing == null }
+
+    val requestClose: () -> Unit = {
+        if (isDirty) showDiscard = true else onDismiss()
+    }
+    BackHandler { requestClose() }
+
+    if (showDiscard) {
+        DiscardChangesDialog(
+            onConfirmDiscard = {
+                showDiscard = false
+                onDismiss()
+            },
+            onKeepEditing = { showDiscard = false }
+        )
+    }
+
+    ModalBottomSheet(
+        onDismissRequest = requestClose,
+        sheetState = sheetState,
+        dragHandle = null,
+        containerColor = tokens.bgBottom,
+        contentColor = tokens.textPrimary
+    ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
                 .navigationBarsPadding()
                 .verticalScroll(rememberScrollState())
-                .padding(horizontal = 16.dp, vertical = 8.dp)
+                .padding(horizontal = 16.dp, vertical = 14.dp)
         ) {
-            Text(if (editing == null) "New Recipe" else "Edit Recipe", style = EventDeskTypography.headlineLarge, color = tokens.goldText)
+            ModalSheetHeader(
+                title = if (editing == null) "New Recipe" else "Edit Recipe",
+                subtitle = "Define dish category, region, diet tag & base ingredients",
+                onClose = requestClose,
+                closeTestTag = "recipe_editor_close"
+            )
             Spacer(Modifier.height(10.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedTextField(value = name, onValueChange = { name = it }, label = { Text("Dish Name *") }, singleLine = true, modifier = Modifier.weight(2f))
-                OutlinedTextField(value = baseGuestsText, onValueChange = { baseGuestsText = it.filter(Char::isDigit) }, label = { Text("Base") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), singleLine = true, modifier = Modifier.weight(1f))
+                OutlinedTextField(
+                    value = name,
+                    onValueChange = { name = it },
+                    label = { Text("Dish Name *") },
+                    singleLine = true,
+                    modifier = Modifier.weight(2f)
+                )
+                OutlinedTextField(
+                    value = baseGuestsText,
+                    onValueChange = { baseGuestsText = it.filter(Char::isDigit) },
+                    label = { Text("Base Guests") },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                    singleLine = true,
+                    modifier = Modifier.weight(1f)
+                )
             }
+            Spacer(Modifier.height(10.dp))
+            EventDeskDropdownField(
+                label = "Dish Category",
+                selectedText = category.label,
+                options = RecipeCategory.entries,
+                optionLabel = { it.label },
+                onSelect = { category = it },
+                testTag = "recipe_category_dropdown"
+            )
             Spacer(Modifier.height(8.dp))
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                RegionTag.entries.forEach { r ->
-                    FilterChipPill(r.label, region == r) { region = r }
-                }
-            }
-            Spacer(Modifier.height(6.dp))
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                DietTag.entries.forEach { d ->
-                    FilterChipPill(d.label, diet == d) { diet = d }
-                }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                EventDeskDropdownField(
+                    label = "Region",
+                    selectedText = region.label,
+                    options = RegionTag.entries,
+                    optionLabel = { it.label },
+                    onSelect = { region = it },
+                    modifier = Modifier.weight(1f),
+                    testTag = "recipe_region_dropdown"
+                )
+                EventDeskDropdownField(
+                    label = "Diet Tag",
+                    selectedText = diet.label,
+                    options = DietTag.entries,
+                    optionLabel = { it.label },
+                    onSelect = { diet = it },
+                    modifier = Modifier.weight(1f),
+                    testTag = "recipe_diet_dropdown"
+                )
             }
 
             Spacer(Modifier.height(12.dp))
-            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
                 Text("INGREDIENTS (${draftIngredients.size})", style = EventDeskTypography.labelSmall, color = tokens.goldText)
                 TextButton(onClick = {
                     draftIngredients.add(
@@ -351,63 +428,109 @@ private fun RecipeEditorSheet(
             }
 
             draftIngredients.forEachIndexed { idx, ing ->
-                Row(modifier = Modifier.fillMaxWidth().padding(vertical = 3.dp), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                    OutlinedTextField(
-                        value = ing.ingredientName,
-                        onValueChange = { draftIngredients[idx] = ing.copy(ingredientName = it) },
-                        placeholder = { Text("Item") },
-                        singleLine = true,
-                        modifier = Modifier.weight(2f)
-                    )
-                    OutlinedTextField(
-                        value = if (ing.quantityForBase == 0.0) "" else ing.quantityForBase.toString(),
-                        onValueChange = { draftIngredients[idx] = ing.copy(quantityForBase = it.toDoubleOrNull() ?: 0.0) },
-                        placeholder = { Text("Qty") },
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                        singleLine = true,
-                        modifier = Modifier.weight(1f)
-                    )
-                    OutlinedTextField(
-                        value = ing.unit,
-                        onValueChange = { draftIngredients[idx] = ing.copy(unit = it) },
-                        placeholder = { Text("kg") },
-                        singleLine = true,
-                        modifier = Modifier.weight(0.9f)
-                    )
-                    IconButton(onClick = { if (draftIngredients.size > 1) draftIngredients.removeAt(idx) }) {
-                        Icon(Icons.Rounded.DeleteOutline, contentDescription = "Remove", tint = tokens.textMuted, modifier = Modifier.size(18.dp))
+                val currentShop = runCatching { ShopCategory.valueOf(ing.shopCategory) }.getOrDefault(ShopCategory.GROCERY_SPICES)
+                GlassCard(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(vertical = 4.dp),
+                    cornerRadius = 14.dp,
+                    goldBorder = false,
+                    contentPadding = PaddingValues(10.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        OutlinedTextField(
+                            value = ing.ingredientName,
+                            onValueChange = { draftIngredients[idx] = ing.copy(ingredientName = it) },
+                            label = { Text("Item") },
+                            singleLine = true,
+                            modifier = Modifier.weight(1.7f)
+                        )
+                        OutlinedTextField(
+                            value = if (ing.quantityForBase == 0.0) "" else ing.quantityForBase.toString(),
+                            onValueChange = { draftIngredients[idx] = ing.copy(quantityForBase = it.toDoubleOrNull() ?: 0.0) },
+                            label = { Text("Qty") },
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                            singleLine = true,
+                            modifier = Modifier.weight(0.9f)
+                        )
+                        IconButton(
+                            onClick = { if (draftIngredients.size > 1) draftIngredients.removeAt(idx) },
+                            modifier = Modifier.size(48.dp)
+                        ) {
+                            Icon(Icons.Rounded.DeleteOutline, contentDescription = "Remove", tint = tokens.textMuted, modifier = Modifier.size(18.dp))
+                        }
+                    }
+                    Spacer(Modifier.height(6.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        EventDeskDropdownField(
+                            label = "Unit",
+                            selectedText = ing.unit,
+                            options = COMMON_UNITS,
+                            optionLabel = { it },
+                            onSelect = { draftIngredients[idx] = ing.copy(unit = it) },
+                            modifier = Modifier.weight(0.9f)
+                        )
+                        EventDeskDropdownField(
+                            label = "Shop Category",
+                            selectedText = currentShop.label,
+                            options = ShopCategory.entries,
+                            optionLabel = { it.label },
+                            onSelect = { draftIngredients[idx] = ing.copy(shopCategory = it.name) },
+                            modifier = Modifier.weight(1.6f)
+                        )
                     }
                 }
             }
 
             Spacer(Modifier.height(14.dp))
-            GoldPrimaryButton(
-                text = "Save Recipe",
-                enabled = name.isNotBlank(),
-                onClick = {
-                    val recId = editing?.id ?: "rec_cust_${UUID.randomUUID().toString().take(8)}"
-                    val rec = RecipeMasterEntity(
-                        id = recId,
-                        workspaceId = SeedData.OWNER_WORKSPACE_ID,
-                        ownerBusinessId = SeedData.OWNER_BUSINESS_ID,
-                        updatedAt = System.currentTimeMillis(),
-                        updatedBy = SeedData.OWNER_BUSINESS_ID,
-                        syncStatus = SyncStatus.PENDING.name,
-                        isDeleted = false,
-                        name = name.trim(),
-                        category = category.name,
-                        regionTag = region.name,
-                        dietTag = diet.name,
-                        baseGuestCount = baseGuestsText.toIntOrNull()?.coerceAtLeast(1) ?: 100,
-                        isDefaultSeeded = editing?.isDefaultSeeded ?: false,
-                        isCustom = editing?.isCustom ?: true
-                    )
-                    val cleanIngs = draftIngredients.filter { it.ingredientName.isNotBlank() && it.quantityForBase > 0.0 }
-                    onSave(rec, cleanIngs)
-                },
-                modifier = Modifier.fillMaxWidth()
-            )
-            Spacer(Modifier.height(18.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                TextButton(
+                    onClick = requestClose,
+                    modifier = Modifier
+                        .weight(0.35f)
+                        .height(48.dp)
+                ) {
+                    Text("Cancel", color = tokens.textMuted, fontWeight = FontWeight.SemiBold)
+                }
+                GoldPrimaryButton(
+                    text = primaryButtonLabel,
+                    enabled = name.isNotBlank(),
+                    onClick = {
+                        val recId = editing?.id ?: "rec_cust_${UUID.randomUUID().toString().take(8)}"
+                        val rec = RecipeMasterEntity(
+                            id = recId,
+                            workspaceId = SeedData.OWNER_WORKSPACE_ID,
+                            ownerBusinessId = SeedData.OWNER_BUSINESS_ID,
+                            updatedAt = System.currentTimeMillis(),
+                            updatedBy = SeedData.OWNER_BUSINESS_ID,
+                            syncStatus = SyncStatus.PENDING.name,
+                            isDeleted = false,
+                            name = name.trim(),
+                            category = category.name,
+                            regionTag = region.name,
+                            dietTag = diet.name,
+                            baseGuestCount = baseGuestsText.toIntOrNull()?.coerceAtLeast(1) ?: 100,
+                            isDefaultSeeded = editing?.isDefaultSeeded ?: false,
+                            isCustom = editing?.isCustom ?: true
+                        )
+                        val cleanIngs = draftIngredients.filter { it.ingredientName.isNotBlank() && it.quantityForBase > 0.0 }
+                        onSave(rec, cleanIngs)
+                    },
+                    modifier = Modifier.weight(0.65f)
+                )
+            }
+            Spacer(Modifier.height(20.dp))
         }
     }
 }

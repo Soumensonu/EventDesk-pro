@@ -34,11 +34,14 @@ import androidx.compose.ui.unit.dp
 import com.example.core.database.catering.CateringRulesEntity
 import com.example.core.library.MasterLibraryDefaults
 import com.example.core.types.ModuleId
+import com.example.ui.components.DiscardChangesDialog
+import com.example.ui.components.ModalSheetCancelBanner
+import com.example.ui.components.ModalSheetHeader
+import com.example.ui.components.rememberNonSwipeDismissSheetState
 import com.example.ui.theme.EventDeskTokens
 import com.example.ui.theme.EventDeskTypography
 import com.example.ui.theme.GlassCard
 import com.example.ui.theme.GoldPrimaryButton
-import com.example.ui.theme.StatusPill
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -51,8 +54,7 @@ fun CateringRulesDrawerSheet(
     onDismiss: () -> Unit
 ) {
     val tokens = EventDeskTokens.current
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-    BackHandler { onDismiss() }
+    val sheetState = rememberNonSwipeDismissSheetState()
 
     val subFeatures = MasterLibraryDefaults.subFeaturesFor(ModuleId.CATERING)
     var buffetStaff by remember { mutableStateOf(rules.buffetStaffPerGuests.toString()) }
@@ -63,10 +65,36 @@ fun CateringRulesDrawerSheet(
     var waterPer by remember { mutableStateOf(rules.waterJar20LPerGuests.toString()) }
     var coalKg by remember { mutableStateOf(rules.coalKgPerTandoorSession.toString()) }
     var fuelGel by remember { mutableStateOf(rules.chafingDishFuelGelPer2Hrs.toString()) }
+    var showDiscard by remember { mutableStateOf(false) }
+
+    val isDirty = buffetStaff != rules.buffetStaffPerGuests.toString() ||
+        sitDownStaff != rules.sitDownStaffPerBatchGuests.toString() ||
+        cleaners != rules.sitDownCleanersPerBatch.toString() ||
+        plateMult != rules.buffetPlateBufferMultiplier.toString() ||
+        gasPer != rules.gasCylinder19KgPerGuests.toString() ||
+        waterPer != rules.waterJar20LPerGuests.toString() ||
+        coalKg != rules.coalKgPerTandoorSession.toString() ||
+        fuelGel != rules.chafingDishFuelGelPer2Hrs.toString()
+
+    val requestClose: () -> Unit = {
+        if (isDirty) showDiscard = true else onDismiss()
+    }
+    BackHandler { requestClose() }
+
+    if (showDiscard) {
+        DiscardChangesDialog(
+            onConfirmDiscard = {
+                showDiscard = false
+                onDismiss()
+            },
+            onKeepEditing = { showDiscard = false }
+        )
+    }
 
     ModalBottomSheet(
-        onDismissRequest = onDismiss,
+        onDismissRequest = requestClose,
         sheetState = sheetState,
+        dragHandle = null,
         containerColor = tokens.bgBottom,
         contentColor = tokens.textPrimary
     ) {
@@ -75,20 +103,16 @@ fun CateringRulesDrawerSheet(
                 .fillMaxWidth()
                 .navigationBarsPadding()
                 .verticalScroll(rememberScrollState())
-                .padding(horizontal = 18.dp, vertical = 8.dp)
+                .padding(horizontal = 18.dp, vertical = 14.dp)
         ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Column {
-                    Text("Catering Settings & Rules", style = EventDeskTypography.headlineLarge, color = tokens.goldText)
-                    Text("Tier 3 toggles & zero-constant formulas", style = EventDeskTypography.labelMedium, color = tokens.textMuted)
-                }
-                StatusPill(label = "TIER 3", color = tokens.goldAccent, dotVisible = false)
-            }
-            Spacer(Modifier.height(12.dp))
+            ModalSheetHeader(
+                title = "Catering Settings & Rules",
+                subtitle = "Feature visibility & editable calculation formulas",
+                badge = "CUSTOMIZE",
+                onClose = requestClose,
+                closeTestTag = "catering_rules_close"
+            )
+            Spacer(Modifier.height(10.dp))
 
             subFeatures.forEach { def ->
                 val key = MasterLibraryDefaults.subFeatureKey(ModuleId.CATERING, def.key)
@@ -120,7 +144,7 @@ fun CateringRulesDrawerSheet(
                 Spacer(Modifier.height(14.dp))
                 HorizontalDivider(color = tokens.subtleBorder)
                 Spacer(Modifier.height(12.dp))
-                Text("EDITABLE CALCULATION RULES (DB)", style = EventDeskTypography.labelSmall, color = tokens.goldText)
+                Text("CALCULATION FORMULAS", style = EventDeskTypography.labelSmall, color = tokens.goldText)
                 Spacer(Modifier.height(8.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedTextField(
@@ -217,6 +241,9 @@ fun CateringRulesDrawerSheet(
                     },
                     modifier = Modifier.fillMaxWidth()
                 )
+            } else {
+                Spacer(Modifier.height(12.dp))
+                ModalSheetCancelBanner(label = "Done", onClick = requestClose)
             }
             Spacer(Modifier.height(20.dp))
         }

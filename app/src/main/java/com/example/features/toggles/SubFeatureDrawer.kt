@@ -12,13 +12,14 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -26,10 +27,12 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import com.example.core.library.MasterLibraryDefaults
 import com.example.core.types.ModuleId
+import com.example.ui.components.ModalSheetCancelBanner
+import com.example.ui.components.ModalSheetHeader
+import com.example.ui.components.rememberNonSwipeDismissSheetState
 import com.example.ui.theme.EventDeskTokens
 import com.example.ui.theme.EventDeskTypography
 import com.example.ui.theme.GlassCard
-import com.example.ui.theme.StatusPill
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -40,13 +43,14 @@ fun SubFeatureDrawerSheet(
     onDismiss: () -> Unit
 ) {
     val tokens = EventDeskTokens.current
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val sheetState = rememberNonSwipeDismissSheetState()
     val subFeatures = MasterLibraryDefaults.subFeaturesFor(moduleId)
     BackHandler { onDismiss() }
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
+        dragHandle = null,
         containerColor = tokens.bgBottom,
         contentColor = tokens.textPrimary
     ) {
@@ -54,25 +58,18 @@ fun SubFeatureDrawerSheet(
             modifier = Modifier
                 .fillMaxWidth()
                 .navigationBarsPadding()
-                .padding(horizontal = 18.dp, vertical = 8.dp)
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 18.dp, vertical = 14.dp)
                 .testTag("tier3_subfeature_drawer")
         ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(moduleId.icon, contentDescription = null, tint = tokens.goldText, modifier = Modifier.size(24.dp))
-                    Spacer(Modifier.width(10.dp))
-                    Column {
-                        Text(moduleId.displayName, style = EventDeskTypography.headlineLarge, color = tokens.goldText)
-                        Text("Tier 3 • Sub-feature visibility for this event", style = EventDeskTypography.labelMedium, color = tokens.textMuted)
-                    }
-                }
-                StatusPill(label = "TIER 3", color = tokens.goldAccent, dotVisible = false)
-            }
-            Spacer(Modifier.height(14.dp))
+            ModalSheetHeader(
+                title = moduleId.displayName,
+                subtitle = "Customize which tools appear for this event",
+                badge = "CUSTOMIZE",
+                onClose = onDismiss,
+                closeTestTag = "subfeature_drawer_close"
+            )
+            Spacer(Modifier.height(8.dp))
 
             subFeatures.forEach { def ->
                 val key = MasterLibraryDefaults.subFeatureKey(moduleId, def.key)
@@ -105,7 +102,9 @@ fun SubFeatureDrawerSheet(
                     }
                 }
             }
-            Spacer(Modifier.height(18.dp))
+            Spacer(Modifier.height(10.dp))
+            ModalSheetCancelBanner(label = "Done", onClick = onDismiss)
+            Spacer(Modifier.height(10.dp))
         }
     }
 }

@@ -100,7 +100,7 @@ fun CateringPlatesCostSubTab(
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(start = 14.dp, end = 14.dp, top = 8.dp, bottom = 36.dp),
+        contentPadding = PaddingValues(start = 14.dp, end = 14.dp, top = 8.dp, bottom = 112.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         // Owner Field Mode highlight banner
@@ -127,7 +127,7 @@ fun CateringPlatesCostSubTab(
                     if (extraPlates > 0) {
                         StatusPill(label = "+$extraPlates EXTRA", color = StatusCrimson, dotVisible = false)
                     } else {
-                        StatusPill(label = "APPEND-ONLY", color = StatusEmerald, dotVisible = false)
+                        StatusPill(label = "LIVE TOTAL", color = StatusEmerald, dotVisible = false)
                     }
                 }
                 Spacer(Modifier.height(10.dp))
@@ -221,13 +221,23 @@ fun CateringPlatesCostSubTab(
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
+                        Row(
+                            modifier = Modifier.weight(1f),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
                             Icon(Icons.Rounded.Groups, contentDescription = null, tint = tokens.goldText, modifier = Modifier.size(20.dp))
                             Spacer(Modifier.width(8.dp))
-                            Text("Staff & Crockery Estimate", style = EventDeskTypography.titleLarge, color = tokens.textPrimary)
+                            Text(
+                                text = "Staff & Crockery Estimate",
+                                style = EventDeskTypography.titleLarge,
+                                color = tokens.textPrimary,
+                                maxLines = 1,
+                                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
+                            )
                         }
+                        Spacer(Modifier.width(6.dp))
                         TextButton(onClick = { showStaffDialog = true }) {
-                            Text("Log Wages", color = tokens.goldText)
+                            Text("Log Wages", color = tokens.goldText, maxLines = 1, softWrap = false)
                         }
                     }
                     Text(
@@ -298,7 +308,7 @@ fun CateringPlatesCostSubTab(
 
         // Recent Plate Logs
         item {
-            Text("Plate Log History (Append-Only)", style = EventDeskTypography.titleMedium, color = tokens.textMuted)
+            Text("Plate Log History", style = EventDeskTypography.titleMedium, color = tokens.textMuted)
         }
         items(plateLogs.take(5), key = { it.id }) { log ->
             Row(

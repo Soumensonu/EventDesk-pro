@@ -50,11 +50,14 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import com.example.core.types.AppRole
+import com.example.feature.finance.domain.SupervisorWalletSummary
+import com.example.feature.finance.domain.formatFinanceDateTime
 import com.example.ui.theme.EventDeskTokens
 import com.example.ui.theme.EventDeskTypography
 import com.example.ui.theme.GlassCard
 import com.example.ui.theme.GoldPrimaryButton
 import com.example.ui.theme.StatusAmber
+import com.example.ui.theme.StatusCrimson
 import com.example.ui.theme.StatusEmerald
 import com.example.ui.theme.StatusSapphire
 import com.example.ui.theme.StatusPill
@@ -66,7 +69,8 @@ fun SupervisorDashboardScreen(
     onOpenEvent: (String) -> Unit,
     onUploadBill: (String, Long) -> Unit,
     onQuickActionFeedback: (String) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    walletSummary: SupervisorWalletSummary? = null
 ) {
     val tokens = EventDeskTokens.current
     var showBillDialog by remember { mutableStateOf(false) }
@@ -142,22 +146,33 @@ fun SupervisorDashboardScreen(
                 ) {
                     WalletStatBox(
                         label = "Received",
-                        value = formatInr(state.supervisorReceivedTotal),
+                        value = formatInr(walletSummary?.totalHandedOver ?: state.supervisorReceivedTotal),
                         color = StatusEmerald,
                         modifier = Modifier.weight(1f)
                     )
                     WalletStatBox(
-                        label = "Spent",
-                        value = formatInr(state.supervisorSpentTotal),
+                        label = "Approved",
+                        value = formatInr(walletSummary?.approvedSpent ?: state.supervisorSpentTotal),
                         color = StatusAmber,
                         modifier = Modifier.weight(1f)
                     )
                     WalletStatBox(
                         label = "Balance",
-                        value = formatInr(state.supervisorBalance),
+                        value = formatInr(walletSummary?.balanceRemaining ?: state.supervisorBalance),
                         color = tokens.goldText,
                         modifier = Modifier.weight(1f)
                     )
+                }
+                if (walletSummary != null) {
+                    Spacer(Modifier.height(10.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        StatusPill("${walletSummary.pendingCount} PENDING", StatusAmber, dotVisible = false)
+                        StatusPill("${walletSummary.approvedCount} APPROVED", StatusEmerald, dotVisible = false)
+                        StatusPill("${walletSummary.rejectedCount} REJECTED", StatusCrimson, dotVisible = false)
+                    }
                 }
                 Spacer(Modifier.height(16.dp))
                 GoldPrimaryButton(
@@ -282,38 +297,87 @@ fun SupervisorDashboardScreen(
                 color = tokens.textPrimary
             )
         }
-        items(state.supervisorPettyCashEntries, key = { it.id }) { entry ->
-            GlassCard(
-                cornerRadius = 16.dp,
-                goldBorder = false,
-                contentPadding = PaddingValues(14.dp)
-            ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically
+        if (walletSummary != null && walletSummary.entries.isNotEmpty()) {
+            items(walletSummary.entries, key = { "ldg_${it.id}" }) { entry ->
+                val badgeColor = when (entry.approvalStatus) {
+                    "APPROVED" -> StatusEmerald
+                    "REJECTED" -> StatusCrimson
+                    else -> StatusAmber
+                }
+                val badgeLabel = when (entry.approvalStatus) {
+                    "APPROVED" -> "APPROVED"
+                    "REJECTED" -> "REJECTED"
+                    else -> "PENDING"
+                }
+                GlassCard(
+                    cornerRadius = 16.dp,
+                    goldBorder = false,
+                    contentPadding = PaddingValues(14.dp)
                 ) {
-                    Icon(
-                        imageVector = Icons.Rounded.ReceiptLong,
-                        contentDescription = null,
-                        tint = if (entry.isCredit) StatusEmerald else StatusAmber,
-                        modifier = Modifier.size(22.dp)
-                    )
-                    Spacer(Modifier.width(10.dp))
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(entry.title, style = EventDeskTypography.titleMedium, color = tokens.textPrimary)
-                        Text(entry.createdAtLabel, style = EventDeskTypography.labelMedium, color = tokens.textMuted)
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.ReceiptLong,
+                            contentDescription = null,
+                            tint = badgeColor,
+                            modifier = Modifier.size(22.dp)
+                        )
+                        Spacer(Modifier.width(10.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(entry.referenceNote.ifBlank { entry.partyName }, style = EventDeskTypography.titleMedium, color = tokens.textPrimary)
+                            Text(formatFinanceDateTime(entry.timestamp), style = EventDeskTypography.labelMedium, color = tokens.textMuted)
+                        }
+                        Column(horizontalAlignment = Alignment.End) {
+                            Text(
+                                text = "-${formatInr(entry.amount)}",
+                                style = EventDeskTypography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                                color = tokens.textPrimary
+                            )
+                            StatusPill(
+                                label = badgeLabel,
+                                color = badgeColor,
+                                dotVisible = false
+                            )
+                        }
                     }
-                    Column(horizontalAlignment = Alignment.End) {
-                        Text(
-                            text = "${if (entry.isCredit) "+" else "-"}${formatInr(entry.amount)}",
-                            style = EventDeskTypography.labelLarge.copy(fontWeight = FontWeight.Bold),
-                            color = if (entry.isCredit) StatusEmerald else tokens.textPrimary
+                }
+            }
+        } else {
+            items(state.supervisorPettyCashEntries, key = { it.id }) { entry ->
+                GlassCard(
+                    cornerRadius = 16.dp,
+                    goldBorder = false,
+                    contentPadding = PaddingValues(14.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.ReceiptLong,
+                            contentDescription = null,
+                            tint = if (entry.isCredit) StatusEmerald else StatusAmber,
+                            modifier = Modifier.size(22.dp)
                         )
-                        StatusPill(
-                            label = if (entry.approved) "APPROVED" else "PENDING",
-                            color = if (entry.approved) StatusEmerald else StatusAmber,
-                            dotVisible = false
-                        )
+                        Spacer(Modifier.width(10.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(entry.title, style = EventDeskTypography.titleMedium, color = tokens.textPrimary)
+                            Text(entry.createdAtLabel, style = EventDeskTypography.labelMedium, color = tokens.textMuted)
+                        }
+                        Column(horizontalAlignment = Alignment.End) {
+                            Text(
+                                text = "${if (entry.isCredit) "+" else "-"}${formatInr(entry.amount)}",
+                                style = EventDeskTypography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                                color = if (entry.isCredit) StatusEmerald else tokens.textPrimary
+                            )
+                            StatusPill(
+                                label = if (entry.approved) "APPROVED" else "PENDING",
+                                color = if (entry.approved) StatusEmerald else StatusAmber,
+                                dotVisible = false
+                            )
+                        }
                     }
                 }
             }

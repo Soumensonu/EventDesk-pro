@@ -219,6 +219,11 @@ fun CateringTabScreen(
                         showSessionSheet = true
                     },
                     onAddDish = { recId, diet -> viewModel.addDishToSession(activeSession.id, recId, diet, activeActorCode) },
+                    onCreateAndAddCustomDish = { rec, ings ->
+                        viewModel.createAndAddCustomRecipe(activeSession.id, rec, ings, null, activeActorCode) {
+                            onToast("Added \"${rec.name}\" to menu")
+                        }
+                    },
                     onRemoveDish = { linkId -> viewModel.removeDishFromSession(linkId, activeActorCode) },
                     onSaveCounter = { c, total -> viewModel.saveLiveCounter(c, total, activeActorCode) },
                     onDeleteCounter = { id -> viewModel.deleteLiveCounter(id, activeActorCode) },

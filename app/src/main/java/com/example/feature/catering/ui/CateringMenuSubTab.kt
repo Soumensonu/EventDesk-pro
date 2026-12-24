@@ -1,5 +1,7 @@
 package com.example.feature.catering.ui
 
+import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -17,8 +19,10 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.DeleteOutline
@@ -27,19 +31,18 @@ import androidx.compose.material.icons.rounded.MenuBook
 import androidx.compose.material.icons.rounded.Restaurant
 import androidx.compose.material.icons.rounded.Storefront
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
-import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.minimumInteractiveComponentSize
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -50,13 +53,15 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import com.example.core.database.catering.CateringSessionEntity
 import com.example.core.database.catering.LiveCounterEntity
+import com.example.core.database.catering.RecipeIngredientEntity
 import com.example.core.database.catering.RecipeMasterEntity
 import com.example.core.database.catering.SessionDishEntity
 import com.example.core.db.SeedData
@@ -66,8 +71,13 @@ import com.example.feature.catering.domain.CateringMode
 import com.example.feature.catering.domain.CounterMode
 import com.example.feature.catering.domain.DietTag
 import com.example.feature.catering.domain.RecipeCategory
+import com.example.feature.catering.domain.RegionTag
 import com.example.feature.catering.domain.ServiceStyle
 import com.example.feature.catering.domain.VendorPricingType
+import com.example.feature.catering.recipe.RecipeEditorSheet
+import com.example.ui.components.EventDeskDropdownField
+import com.example.ui.components.ModalSheetHeader
+import com.example.ui.components.rememberNonSwipeDismissSheetState
 import com.example.ui.theme.CurrencyText
 import com.example.ui.theme.EventDeskTokens
 import com.example.ui.theme.EventDeskTypography
@@ -91,6 +101,7 @@ fun CateringMenuSubTab(
     privacyMasked: Boolean,
     onEditSession: () -> Unit,
     onAddDish: (String, String?) -> Unit,
+    onCreateAndAddCustomDish: (RecipeMasterEntity, List<RecipeIngredientEntity>) -> Unit,
     onRemoveDish: (String) -> Unit,
     onSaveCounter: (LiveCounterEntity, Int) -> Unit,
     onDeleteCounter: (String) -> Unit,
@@ -104,6 +115,7 @@ fun CateringMenuSubTab(
     val recipesById = recipes.associateBy { it.id }
 
     var showAddDishSheet by remember { mutableStateOf(false) }
+    var showCustomRecipeSheet by remember { mutableStateOf(false) }
     var showAddCounterDialog by remember { mutableStateOf(false) }
     var outsourcedText by remember(session.id) { mutableStateOf(session.outsourcedMenuSummary) }
 
@@ -114,7 +126,7 @@ fun CateringMenuSubTab(
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(start = 14.dp, end = 14.dp, top = 8.dp, bottom = 36.dp),
+        contentPadding = PaddingValues(start = 14.dp, end = 14.dp, top = 8.dp, bottom = 112.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         // Session Summary Glass Card + Veg/Non-Veg Ratio Bar
@@ -234,7 +246,7 @@ fun CateringMenuSubTab(
                     item(key = "hdr_${category.name}") {
                         Text(category.label.uppercase(), style = EventDeskTypography.labelSmall, color = tokens.goldText)
                     }
-                    items(links, key = { it.id }) { link ->
+                    items(links, key = { "dish_${it.id}" }) { link ->
                         val recipe = recipesById[link.recipeId]
                         val effectiveDiet = runCatching {
                             DietTag.valueOf(link.overrideDietTag ?: recipe?.dietTag ?: "ALL")
@@ -245,16 +257,41 @@ fun CateringMenuSubTab(
                             DietTag.VEG_ONLY -> StatusEmerald
                             DietTag.ALL -> tokens.goldAccent
                         }
-                        GlassCard(cornerRadius = 16.dp, goldBorder = false, contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp)) {
-                            Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        GlassCard(
+                            modifier = Modifier.fillMaxWidth(),
+                            cornerRadius = 16.dp,
+                            goldBorder = false,
+                            contentPadding = PaddingValues(start = 14.dp, end = 6.dp, top = 10.dp, bottom = 10.dp)
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
                                 Icon(Icons.Rounded.Restaurant, contentDescription = null, tint = dietColor, modifier = Modifier.size(20.dp))
                                 Spacer(Modifier.width(10.dp))
                                 Column(modifier = Modifier.weight(1f)) {
-                                    Text(recipe?.name ?: "Custom Dish", style = EventDeskTypography.titleMedium, color = tokens.textPrimary)
-                                    Text("Scaled for $targetGuests guests • ${recipe?.regionTag?.replace("_", " ") ?: ""}", style = EventDeskTypography.labelMedium, color = tokens.textMuted)
+                                    Text(
+                                        text = recipe?.name ?: "Custom Dish",
+                                        style = EventDeskTypography.titleMedium,
+                                        color = tokens.textPrimary,
+                                        maxLines = 2,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    Spacer(Modifier.height(2.dp))
+                                    Text(
+                                        text = "Scaled for $targetGuests guests • ${recipe?.regionTag?.replace("_", " ") ?: ""}",
+                                        style = EventDeskTypography.labelMedium,
+                                        color = tokens.textMuted,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
                                 }
+                                Spacer(Modifier.width(8.dp))
                                 StatusPill(label = effectiveDiet.label, color = dietColor, dotVisible = false)
-                                IconButton(onClick = { onRemoveDish(link.id) }) {
+                                IconButton(
+                                    onClick = { onRemoveDish(link.id) },
+                                    modifier = Modifier.size(48.dp)
+                                ) {
                                     Icon(Icons.Rounded.DeleteOutline, contentDescription = "Remove dish", tint = tokens.textMuted, modifier = Modifier.size(18.dp))
                                 }
                             }
@@ -266,7 +303,7 @@ fun CateringMenuSubTab(
 
         // Live Counters Section (Tier 3 controlled)
         if (showLiveCounters) {
-            item {
+            item(key = "live_counters_hdr") {
                 Spacer(Modifier.height(6.dp))
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -280,22 +317,47 @@ fun CateringMenuSubTab(
                     }
                 }
             }
-            items(counters, key = { it.id }) { counter ->
+            items(counters, key = { "counter_${it.id}" }) { counter ->
                 val isOwn = counter.counterMode == CounterMode.OWN_COUNTER.name
                 val estUnits = ceil(totalPrep * (counter.attachmentPercent / 100.0)).toInt()
-                GlassCard(cornerRadius = 16.dp, goldBorder = isOwn, contentPadding = PaddingValues(14.dp)) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
+                GlassCard(
+                    modifier = Modifier.fillMaxWidth(),
+                    cornerRadius = 16.dp,
+                    goldBorder = isOwn,
+                    contentPadding = PaddingValues(14.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
                         Icon(Icons.Rounded.Storefront, contentDescription = null, tint = if (isOwn) StatusEmerald else StatusAmber, modifier = Modifier.size(20.dp))
                         Spacer(Modifier.width(10.dp))
                         Column(modifier = Modifier.weight(1f)) {
-                            Text(counter.counterName, style = EventDeskTypography.titleMedium, color = tokens.textPrimary)
-                            Text("Est. $estUnits servings (${counter.attachmentPercent}%)", style = EventDeskTypography.labelMedium, color = tokens.textMuted)
+                            Text(
+                                text = counter.counterName,
+                                style = EventDeskTypography.titleMedium,
+                                color = tokens.textPrimary,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Text(
+                                text = "Est. $estUnits servings (${counter.attachmentPercent}%)",
+                                style = EventDeskTypography.labelMedium,
+                                color = tokens.textMuted,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
                         }
+                        Spacer(Modifier.width(8.dp))
                         StatusPill(label = if (isOwn) "OWN" else "VENDOR", color = if (isOwn) StatusEmerald else StatusAmber, dotVisible = false)
-                        IconButton(onClick = { onDeleteCounter(counter.id) }) {
+                        IconButton(
+                            onClick = { onDeleteCounter(counter.id) },
+                            modifier = Modifier.size(48.dp)
+                        ) {
                             Icon(Icons.Rounded.DeleteOutline, contentDescription = "Delete counter", tint = tokens.textMuted, modifier = Modifier.size(18.dp))
                         }
                     }
+                    Spacer(Modifier.height(4.dp))
                     Slider(
                         value = counter.attachmentPercent.toFloat(),
                         onValueChange = { newPct ->
@@ -331,7 +393,45 @@ fun CateringMenuSubTab(
                 onAddDish(recId, dietOverride)
                 showAddDishSheet = false
             },
+            onOpenFullCustomRecipe = {
+                showAddDishSheet = false
+                showCustomRecipeSheet = true
+            },
+            onQuickAddCustomDish = { name, category, diet ->
+                val recId = "rec_quick_${UUID.randomUUID().toString().take(8)}"
+                val quickRecipe = RecipeMasterEntity(
+                    id = recId,
+                    workspaceId = SeedData.OWNER_WORKSPACE_ID,
+                    ownerBusinessId = SeedData.OWNER_BUSINESS_ID,
+                    updatedAt = System.currentTimeMillis(),
+                    updatedBy = SeedData.OWNER_BUSINESS_ID,
+                    syncStatus = SyncStatus.PENDING.name,
+                    isDeleted = false,
+                    name = name.trim(),
+                    category = category.name,
+                    regionTag = RegionTag.PAN_INDIA.name,
+                    dietTag = diet.name,
+                    baseGuestCount = 100,
+                    isDefaultSeeded = false,
+                    isCustom = true
+                )
+                onCreateAndAddCustomDish(quickRecipe, emptyList())
+                showAddDishSheet = false
+            },
             onDismiss = { showAddDishSheet = false }
+        )
+    }
+
+    if (showCustomRecipeSheet) {
+        RecipeEditorSheet(
+            editing = null,
+            existingIngredients = emptyList(),
+            primaryButtonLabel = "Save & Add to Menu",
+            onSave = { rec, ings ->
+                onCreateAndAddCustomDish(rec, ings)
+                showCustomRecipeSheet = false
+            },
+            onDismiss = { showCustomRecipeSheet = false }
         )
     }
 
@@ -353,22 +453,126 @@ fun CateringMenuSubTab(
 private fun AddDishPickerSheet(
     recipes: List<RecipeMasterEntity>,
     onPick: (String, String?) -> Unit,
+    onOpenFullCustomRecipe: () -> Unit,
+    onQuickAddCustomDish: (String, RecipeCategory, DietTag) -> Unit,
     onDismiss: () -> Unit
 ) {
     val tokens = EventDeskTokens.current
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val sheetState = rememberNonSwipeDismissSheetState()
+    BackHandler { onDismiss() }
+
     var search by remember { mutableStateOf("") }
+    var showQuickAdd by remember { mutableStateOf(false) }
+    var quickName by remember { mutableStateOf("") }
+    var quickDiet by remember { mutableStateOf(DietTag.ALL) }
+    var quickCategory by remember { mutableStateOf(RecipeCategory.MAIN_COURSE) }
+
     val filtered = recipes.filter { search.isBlank() || it.name.contains(search, true) || it.regionTag.contains(search, true) }
 
-    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = sheetState, containerColor = tokens.bgBottom) {
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = sheetState,
+        dragHandle = null,
+        containerColor = tokens.bgBottom,
+        contentColor = tokens.textPrimary
+    ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
                 .navigationBarsPadding()
-                .padding(horizontal = 16.dp, vertical = 8.dp)
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 16.dp, vertical = 14.dp)
         ) {
-            Text("Add Dish from Recipe Studio", style = EventDeskTypography.headlineLarge, color = tokens.goldText)
+            ModalSheetHeader(
+                title = "Add Dish to Menu",
+                subtitle = "Create a custom recipe or pick from your library",
+                onClose = onDismiss,
+                closeTestTag = "add_dish_sheet_close"
+            )
+
+            // Pinned prominent Custom Dish button at top
+            GoldPrimaryButton(
+                text = "+ Create Custom Dish / New Recipe",
+                onClick = onOpenFullCustomRecipe,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("create_custom_dish_button")
+            )
             Spacer(Modifier.height(8.dp))
+
+            // Quick inline custom dish option
+            OutlinedButton(
+                onClick = { showQuickAdd = !showQuickAdd },
+                border = BorderStroke(1.dp, tokens.glassBorder),
+                shape = RoundedCornerShape(14.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(48.dp)
+                    .testTag("toggle_quick_custom_dish")
+            ) {
+                Text(
+                    text = if (showQuickAdd) "Hide Quick Custom Dish" else "Add Dish Name Only (Quick Custom)",
+                    color = tokens.goldText,
+                    fontWeight = FontWeight.SemiBold
+                )
+            }
+
+            AnimatedVisibility(visible = showQuickAdd) {
+                GlassCard(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 8.dp),
+                    cornerRadius = 16.dp,
+                    goldBorder = true,
+                    contentPadding = PaddingValues(12.dp)
+                ) {
+                    OutlinedTextField(
+                        value = quickName,
+                        onValueChange = { quickName = it },
+                        label = { Text("Custom Dish Name *") },
+                        placeholder = { Text("e.g. Royal Malai Kofta") },
+                        singleLine = true,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("quick_custom_dish_name")
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        EventDeskDropdownField(
+                            label = "Diet Tag",
+                            selectedText = quickDiet.label,
+                            options = DietTag.entries,
+                            optionLabel = { it.label },
+                            onSelect = { quickDiet = it },
+                            modifier = Modifier.weight(1f),
+                            testTag = "quick_dish_diet_dropdown"
+                        )
+                        EventDeskDropdownField(
+                            label = "Category",
+                            selectedText = quickCategory.label,
+                            options = RecipeCategory.entries,
+                            optionLabel = { it.label },
+                            onSelect = { quickCategory = it },
+                            modifier = Modifier.weight(1.2f),
+                            testTag = "quick_dish_category_dropdown"
+                        )
+                    }
+                    Spacer(Modifier.height(10.dp))
+                    GoldPrimaryButton(
+                        text = "Add to Menu",
+                        enabled = quickName.isNotBlank(),
+                        onClick = { onQuickAddCustomDish(quickName, quickCategory, quickDiet) },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("quick_custom_dish_add_button")
+                    )
+                }
+            }
+
+            Spacer(Modifier.height(12.dp))
+            HorizontalDivider(color = tokens.subtleBorder)
+            Spacer(Modifier.height(10.dp))
+
             OutlinedTextField(
                 value = search,
                 onValueChange = { search = it },
@@ -377,22 +581,37 @@ private fun AddDishPickerSheet(
                 modifier = Modifier.fillMaxWidth()
             )
             Spacer(Modifier.height(8.dp))
-            LazyColumn(
-                modifier = Modifier.height(340.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                items(filtered, key = { it.id }) { recipe ->
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                filtered.take(25).forEach { recipe ->
                     GlassCard(
+                        modifier = Modifier.fillMaxWidth(),
                         cornerRadius = 14.dp,
                         goldBorder = false,
                         onClick = { onPick(recipe.id, null) },
                         contentPadding = PaddingValues(12.dp)
                     ) {
-                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
                             Column(modifier = Modifier.weight(1f)) {
-                                Text(recipe.name, style = EventDeskTypography.titleMedium, color = tokens.textPrimary)
-                                Text("${recipe.regionTag.replace("_", " ")} • Base ${recipe.baseGuestCount} guests", style = EventDeskTypography.labelMedium, color = tokens.textMuted)
+                                Text(
+                                    text = recipe.name,
+                                    style = EventDeskTypography.titleMedium,
+                                    color = tokens.textPrimary,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Text(
+                                    text = "${recipe.regionTag.replace("_", " ")} • Base ${recipe.baseGuestCount} guests",
+                                    style = EventDeskTypography.labelMedium,
+                                    color = tokens.textMuted,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
                             }
+                            Spacer(Modifier.width(8.dp))
                             StatusPill(
                                 label = runCatching { DietTag.valueOf(recipe.dietTag).label }.getOrDefault("All"),
                                 color = when (recipe.dietTag) {
@@ -406,6 +625,7 @@ private fun AddDishPickerSheet(
                     }
                 }
             }
+            Spacer(Modifier.height(16.dp))
         }
     }
 }

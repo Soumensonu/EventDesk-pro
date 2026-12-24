@@ -45,6 +45,10 @@ import com.example.core.database.catering.CateringSessionEntity
 import com.example.feature.catering.domain.BufferType
 import com.example.feature.catering.domain.CateringMode
 import com.example.feature.catering.domain.ServiceStyle
+import com.example.ui.components.DiscardChangesDialog
+import com.example.ui.components.EventDeskDropdownField
+import com.example.ui.components.ModalSheetHeader
+import com.example.ui.components.rememberNonSwipeDismissSheetState
 import com.example.ui.theme.EventDeskTokens
 import com.example.ui.theme.EventDeskTypography
 import com.example.ui.theme.GoldPrimaryButton
@@ -73,40 +77,57 @@ fun CateringSessionSheet(
     onDismiss: () -> Unit
 ) {
     val tokens = EventDeskTokens.current
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-    BackHandler { onDismiss() }
+    val sheetState = rememberNonSwipeDismissSheetState()
 
-    var name by remember { mutableStateOf(editing?.sessionName ?: "") }
-    var mode by remember {
-        mutableStateOf(
-            runCatching { CateringMode.valueOf(editing?.cateringMode ?: "") }
-                .getOrDefault(CateringMode.FULL_CATERING)
-        )
-    }
-    var style by remember {
-        mutableStateOf(
-            runCatching { ServiceStyle.valueOf(editing?.serviceStyle ?: "") }
-                .getOrDefault(ServiceStyle.BUFFET)
-        )
-    }
-    var guestsText by remember { mutableStateOf((editing?.confirmedGuests ?: 250).toString()) }
-    var bufferType by remember {
-        mutableStateOf(
-            runCatching { BufferType.valueOf(editing?.bufferType ?: "") }
-                .getOrDefault(BufferType.PERCENT)
-        )
-    }
-    var bufferValueText by remember { mutableStateOf((editing?.bufferValue ?: 10).toString()) }
-    var nonVegPct by remember { mutableIntStateOf(editing?.nonVegPercent ?: 80) }
+    val initName = editing?.sessionName ?: ""
+    val initMode = runCatching { CateringMode.valueOf(editing?.cateringMode ?: "") }.getOrDefault(CateringMode.FULL_CATERING)
+    val initStyle = runCatching { ServiceStyle.valueOf(editing?.serviceStyle ?: "") }.getOrDefault(ServiceStyle.BUFFET)
+    val initGuests = (editing?.confirmedGuests ?: 250).toString()
+    val initBufferType = runCatching { BufferType.valueOf(editing?.bufferType ?: "") }.getOrDefault(BufferType.PERCENT)
+    val initBufferVal = (editing?.bufferValue ?: 10).toString()
+    val initNonVeg = editing?.nonVegPercent ?: 80
+
+    var name by remember { mutableStateOf(initName) }
+    var mode by remember { mutableStateOf(initMode) }
+    var style by remember { mutableStateOf(initStyle) }
+    var guestsText by remember { mutableStateOf(initGuests) }
+    var bufferType by remember { mutableStateOf(initBufferType) }
+    var bufferValueText by remember { mutableStateOf(initBufferVal) }
+    var nonVegPct by remember { mutableIntStateOf(initNonVeg) }
     var batchCapText by remember { mutableStateOf((editing?.sitDownBatchCapacity ?: 100).toString()) }
     var vipSitDownText by remember { mutableStateOf((editing?.vipSitDownGuests ?: 100).toString()) }
     var clientRateText by remember { mutableStateOf((editing?.clientPlateRate ?: 850L).toString()) }
     var vendorRateText by remember { mutableStateOf((editing?.vendorPlateRate ?: 580L).toString()) }
     var laborRateText by remember { mutableStateOf((editing?.laborContractRate ?: 240L).toString()) }
+    var showDiscard by remember { mutableStateOf(false) }
+
+    val isDirty = name != initName ||
+        mode != initMode ||
+        style != initStyle ||
+        guestsText != initGuests ||
+        bufferType != initBufferType ||
+        bufferValueText != initBufferVal ||
+        nonVegPct != initNonVeg
+
+    val requestClose: () -> Unit = {
+        if (isDirty) showDiscard = true else onDismiss()
+    }
+    BackHandler { requestClose() }
+
+    if (showDiscard) {
+        DiscardChangesDialog(
+            onConfirmDiscard = {
+                showDiscard = false
+                onDismiss()
+            },
+            onKeepEditing = { showDiscard = false }
+        )
+    }
 
     ModalBottomSheet(
-        onDismissRequest = onDismiss,
+        onDismissRequest = requestClose,
         sheetState = sheetState,
+        dragHandle = null,
         containerColor = tokens.bgBottom,
         contentColor = tokens.textPrimary
     ) {
@@ -115,22 +136,14 @@ fun CateringSessionSheet(
                 .fillMaxWidth()
                 .navigationBarsPadding()
                 .verticalScroll(rememberScrollState())
-                .padding(horizontal = 18.dp, vertical = 6.dp)
+                .padding(horizontal = 18.dp, vertical = 14.dp)
         ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                Text(
-                    text = if (editing == null) "New Catering Session" else "Edit Catering Session",
-                    style = EventDeskTypography.headlineLarge,
-                    color = tokens.goldText
-                )
-                IconButton(onClick = onDismiss) {
-                    Icon(Icons.Rounded.Close, contentDescription = "Close", tint = tokens.textMuted)
-                }
-            }
+            ModalSheetHeader(
+                title = if (editing == null) "New Catering Session" else "Edit Catering Session",
+                subtitle = "Configure service style, guest count & buffer",
+                onClose = requestClose,
+                closeTestTag = "catering_session_close"
+            )
 
             Spacer(Modifier.height(10.dp))
             OutlinedTextField(
@@ -142,53 +155,26 @@ fun CateringSessionSheet(
                 modifier = Modifier.fillMaxWidth()
             )
 
-            Spacer(Modifier.height(14.dp))
-            Text("CATERING MODE", style = EventDeskTypography.labelSmall, color = tokens.textMuted)
-            Spacer(Modifier.height(6.dp))
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                CateringMode.entries.forEach { m ->
-                    val sel = mode == m
-                    Surface(
-                        onClick = { mode = m },
-                        shape = RoundedCornerShape(12.dp),
-                        color = if (sel) tokens.goldAccent else tokens.chipFill,
-                        border = BorderStroke(1.dp, if (sel) tokens.goldAccent else tokens.subtleBorder),
-                        modifier = Modifier.minimumInteractiveComponentSize()
-                    ) {
-                        Text(
-                            m.label,
-                            style = EventDeskTypography.labelMedium.copy(fontWeight = FontWeight.Bold),
-                            color = if (sel) Color(0xFF0B0F1A) else tokens.textPrimary,
-                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp)
-                        )
-                    }
-                }
-            }
-            Spacer(Modifier.height(4.dp))
-            Text(mode.description, style = EventDeskTypography.labelMedium, color = tokens.textMuted)
+            Spacer(Modifier.height(12.dp))
+            EventDeskDropdownField(
+                label = "Catering Mode",
+                selectedText = mode.label,
+                options = CateringMode.entries,
+                optionLabel = { it.label },
+                onSelect = { mode = it },
+                supportingText = mode.description,
+                testTag = "catering_mode_dropdown"
+            )
 
-            Spacer(Modifier.height(14.dp))
-            Text("SERVICE STYLE", style = EventDeskTypography.labelSmall, color = tokens.textMuted)
-            Spacer(Modifier.height(6.dp))
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                ServiceStyle.entries.forEach { s ->
-                    val sel = style == s
-                    Surface(
-                        onClick = { style = s },
-                        shape = RoundedCornerShape(12.dp),
-                        color = if (sel) StatusEmerald.copy(alpha = 0.25f) else tokens.chipFill,
-                        border = BorderStroke(1.dp, if (sel) StatusEmerald else tokens.subtleBorder),
-                        modifier = Modifier.minimumInteractiveComponentSize()
-                    ) {
-                        Text(
-                            s.label,
-                            style = EventDeskTypography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
-                            color = if (sel) StatusEmerald else tokens.textPrimary,
-                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp)
-                        )
-                    }
-                }
-            }
+            Spacer(Modifier.height(10.dp))
+            EventDeskDropdownField(
+                label = "Service Style",
+                selectedText = style.label,
+                options = ServiceStyle.entries,
+                optionLabel = { it.label },
+                onSelect = { style = it },
+                testTag = "service_style_dropdown"
+            )
 
             Spacer(Modifier.height(12.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -312,28 +298,42 @@ fun CateringSessionSheet(
             }
 
             Spacer(Modifier.height(18.dp))
-            GoldPrimaryButton(
-                text = if (editing == null) "Create Session" else "Save Session",
-                enabled = name.isNotBlank(),
-                onClick = {
-                    onSave(
-                        name,
-                        mode,
-                        style,
-                        guestsText.toIntOrNull() ?: 250,
-                        bufferType,
-                        bufferValueText.toIntOrNull() ?: 0,
-                        nonVegPct,
-                        100 - nonVegPct,
-                        batchCapText.toIntOrNull() ?: 100,
-                        vipSitDownText.toIntOrNull() ?: 0,
-                        clientRateText.toLongOrNull() ?: 0L,
-                        vendorRateText.toLongOrNull() ?: 0L,
-                        laborRateText.toLongOrNull() ?: 0L
-                    )
-                },
-                modifier = Modifier.fillMaxWidth()
-            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                androidx.compose.material3.TextButton(
+                    onClick = requestClose,
+                    modifier = Modifier
+                        .weight(0.35f)
+                        .height(48.dp)
+                ) {
+                    Text("Cancel", color = tokens.textMuted, fontWeight = FontWeight.SemiBold)
+                }
+                GoldPrimaryButton(
+                    text = if (editing == null) "Create Session" else "Save Session",
+                    enabled = name.isNotBlank(),
+                    onClick = {
+                        onSave(
+                            name,
+                            mode,
+                            style,
+                            guestsText.toIntOrNull() ?: 250,
+                            bufferType,
+                            bufferValueText.toIntOrNull() ?: 0,
+                            nonVegPct,
+                            100 - nonVegPct,
+                            batchCapText.toIntOrNull() ?: 100,
+                            vipSitDownText.toIntOrNull() ?: 0,
+                            clientRateText.toLongOrNull() ?: 0L,
+                            vendorRateText.toLongOrNull() ?: 0L,
+                            laborRateText.toLongOrNull() ?: 0L
+                        )
+                    },
+                    modifier = Modifier.weight(0.65f)
+                )
+            }
             Spacer(Modifier.height(20.dp))
         }
     }

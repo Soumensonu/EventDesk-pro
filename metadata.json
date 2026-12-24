@@ -1,0 +1,6 @@
+{
+  "name": "EventDesk Pro",
+  "description": "Pan-India offline-first Event Management Operating System for planners, caterers, decorators, and turnkey agencies.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

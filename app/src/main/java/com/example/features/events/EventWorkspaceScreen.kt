@@ -1,0 +1,633 @@
+package com.example.features.events
+
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.Description
+import androidx.compose.material.icons.rounded.Groups
+import androidx.compose.material.icons.rounded.KeyboardArrowDown
+import androidx.compose.material.icons.rounded.RadioButtonUnchecked
+import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material.icons.rounded.SwapHoriz
+import androidx.compose.material.icons.rounded.Tune
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.minimumInteractiveComponentSize
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
+import com.example.core.i18n.AppLanguage
+import com.example.core.i18n.LocalizationEngine
+import com.example.core.library.MasterLibraryDefaults
+import com.example.core.types.EventRecord
+import com.example.core.types.ModuleId
+import com.example.core.types.TeamMember
+import com.example.feature.catering.ui.CateringDataState
+import com.example.feature.catering.ui.CateringTabScreen
+import com.example.feature.catering.ui.CateringViewModel
+import com.example.features.toggles.SubFeatureDrawerSheet
+import com.example.ui.theme.CurrencyText
+import com.example.ui.theme.EventDeskTokens
+import com.example.ui.theme.EventDeskTypography
+import com.example.ui.theme.GlassCard
+import com.example.ui.theme.GoldPrimaryButton
+import com.example.ui.theme.StatusAmber
+import com.example.ui.theme.StatusEmerald
+import com.example.ui.theme.StatusPill
+
+@Composable
+fun EventWorkspaceScreen(
+    event: EventRecord,
+    cateringState: CateringDataState,
+    cateringViewModel: CateringViewModel,
+    activeActorCode: String,
+    activeRoleName: String,
+    isOwner: Boolean,
+    ownerFieldMode: Boolean,
+    privacyMasked: Boolean,
+    shareLanguage: AppLanguage,
+    enabledGlobalModules: Set<ModuleId>,
+    teamMembers: List<TeamMember>,
+    onBack: () -> Unit,
+    onEditEventScope: () -> Unit,
+    onToggleOwnerFieldMode: () -> Unit,
+    onToggleChecklist: (String) -> Unit,
+    onAddChecklist: (String, ModuleId) -> Unit,
+    onToggleSubFeature: (String, Boolean) -> Unit,
+    onOpenRecipeStudio: () -> Unit,
+    onShareFeedback: (String) -> Unit
+) {
+    val tokens = EventDeskTokens.current
+    BackHandler { onBack() }
+
+    val activeModules = event.enabledModules.filter { it in enabledGlobalModules }
+    var selectedTab by remember(event.id) { mutableStateOf<ModuleId?>(null) } // null = Overview
+    var selectedSubEventLabel by remember(event.id) { mutableStateOf("All Sessions") }
+    var showSubEventMenu by remember { mutableStateOf(false) }
+    var showTier3DrawerFor by remember { mutableStateOf<ModuleId?>(null) }
+    var showPdfShareDialog by remember { mutableStateOf(false) }
+    var showTeamDialog by remember { mutableStateOf(false) }
+    var newChecklistText by remember { mutableStateOf("") }
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(tokens.backgroundBrush)
+            .statusBarsPadding()
+            .navigationBarsPadding()
+            .testTag("event_workspace_screen")
+    ) {
+        // Fixed Glass Header
+        Surface(
+            color = tokens.glassFillStrong,
+            border = BorderStroke(1.dp, tokens.glassBorder),
+            shape = RoundedCornerShape(bottomStart = 22.dp, bottomEnd = 22.dp)
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(bottom = 10.dp)
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 4.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    IconButton(onClick = onBack, modifier = Modifier.testTag("workspace_back_button")) {
+                        Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Back", tint = tokens.textPrimary)
+                    }
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = event.title,
+                            style = EventDeskTypography.titleLarge,
+                            color = tokens.goldText,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Text(
+                            text = "${event.venue} • ${event.startDate}",
+                            style = EventDeskTypography.labelMedium,
+                            color = tokens.textMuted,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                    if (isOwner) {
+                        IconButton(onClick = onEditEventScope, modifier = Modifier.testTag("workspace_scope_button")) {
+                            Icon(Icons.Rounded.Tune, contentDescription = "Edit event modules", tint = tokens.goldAccent, modifier = Modifier.size(20.dp))
+                        }
+                    }
+                    IconButton(onClick = { showPdfShareDialog = true }, modifier = Modifier.testTag("workspace_pdf_button")) {
+                        Icon(Icons.Rounded.Description, contentDescription = "PDF Share brief", tint = tokens.textPrimary, modifier = Modifier.size(20.dp))
+                    }
+                    IconButton(onClick = { showTeamDialog = true }, modifier = Modifier.testTag("workspace_team_button")) {
+                        Icon(Icons.Rounded.Groups, contentDescription = "Event team", tint = tokens.textPrimary, modifier = Modifier.size(20.dp))
+                    }
+                }
+
+                // Sub-Event Dropdown + Manager ⇄ Field Switch
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 14.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Box {
+                        Surface(
+                            onClick = { showSubEventMenu = true },
+                            shape = RoundedCornerShape(12.dp),
+                            color = tokens.chipFill,
+                            border = BorderStroke(1.dp, tokens.subtleBorder),
+                            modifier = Modifier.minimumInteractiveComponentSize()
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = selectedSubEventLabel,
+                                    style = EventDeskTypography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                                    color = tokens.textPrimary
+                                )
+                                Spacer(Modifier.width(4.dp))
+                                Icon(Icons.Rounded.KeyboardArrowDown, contentDescription = null, tint = tokens.textMuted, modifier = Modifier.size(16.dp))
+                            }
+                        }
+                        DropdownMenu(
+                            expanded = showSubEventMenu,
+                            onDismissRequest = { showSubEventMenu = false }
+                        ) {
+                            DropdownMenuItem(
+                                text = { Text("All Sessions (${event.subEvents.size})") },
+                                onClick = {
+                                    selectedSubEventLabel = "All Sessions"
+                                    showSubEventMenu = false
+                                }
+                            )
+                            event.subEvents.forEach { sub ->
+                                DropdownMenuItem(
+                                    text = { Text("${sub.name} • ${sub.dateLabel} (${sub.guestCount})") },
+                                    onClick = {
+                                        selectedSubEventLabel = sub.name
+                                        showSubEventMenu = false
+                                    }
+                                )
+                            }
+                        }
+                    }
+
+                    if (isOwner) {
+                        Surface(
+                            onClick = onToggleOwnerFieldMode,
+                            shape = RoundedCornerShape(12.dp),
+                            color = if (ownerFieldMode) StatusAmber.copy(alpha = 0.2f) else tokens.goldAccent.copy(alpha = 0.14f),
+                            border = BorderStroke(1.dp, if (ownerFieldMode) StatusAmber else tokens.glassBorder),
+                            modifier = Modifier.minimumInteractiveComponentSize()
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Icon(
+                                    Icons.Rounded.SwapHoriz,
+                                    contentDescription = null,
+                                    tint = if (ownerFieldMode) StatusAmber else tokens.goldText,
+                                    modifier = Modifier.size(15.dp)
+                                )
+                                Spacer(Modifier.width(4.dp))
+                                Text(
+                                    text = if (ownerFieldMode) "Field Mode" else "Manager Mode",
+                                    style = EventDeskTypography.labelSmall,
+                                    color = if (ownerFieldMode) StatusAmber else tokens.goldText
+                                )
+                            }
+                        }
+                    }
+                }
+
+                Spacer(Modifier.height(10.dp))
+
+                // Dynamic Horizontal Pill Tab Bar (ONLY enabled modules + Overview + Add pill)
+                LazyRow(
+                    contentPadding = PaddingValues(horizontal = 14.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.testTag("workspace_module_tabs")
+                ) {
+                    item {
+                        WorkspaceTabPill(
+                            label = "Overview",
+                            selected = selectedTab == null,
+                            onClick = { selectedTab = null }
+                        )
+                    }
+                    items(activeModules, key = { it.name }) { mod ->
+                        WorkspaceTabPill(
+                            label = mod.shortLabel,
+                            selected = selectedTab == mod,
+                            onClick = { selectedTab = mod }
+                        )
+                    }
+                    if (isOwner) {
+                        item {
+                            Surface(
+                                onClick = onEditEventScope,
+                                shape = RoundedCornerShape(50),
+                                color = tokens.goldAccent.copy(alpha = 0.14f),
+                                border = BorderStroke(1.dp, tokens.glassBorder),
+                                modifier = Modifier.minimumInteractiveComponentSize()
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Icon(Icons.Rounded.Add, contentDescription = null, tint = tokens.goldText, modifier = Modifier.size(15.dp))
+                                    Spacer(Modifier.width(3.dp))
+                                    Text("Add", style = EventDeskTypography.labelMedium.copy(fontWeight = FontWeight.Bold), color = tokens.goldText)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // Body Content
+        if (selectedTab == null) {
+            LazyColumn(
+                modifier = Modifier.fillMaxSize(),
+                contentPadding = PaddingValues(14.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                // Financial Snapshot ONLY visible for Owner
+                if (isOwner) {
+                    item {
+                        GlassCard(cornerRadius = 20.dp, strong = true, contentPadding = PaddingValues(16.dp)) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Column {
+                                    Text("Event Budget", style = EventDeskTypography.labelSmall, color = tokens.textMuted)
+                                    CurrencyText(event.totalBudget, privacyMasked, EventDeskTypography.headlineLarge, tokens.goldText)
+                                }
+                                Column(horizontalAlignment = Alignment.End) {
+                                    Text("Collected", style = EventDeskTypography.labelSmall, color = tokens.textMuted)
+                                    CurrencyText(event.amountCollected, privacyMasked, EventDeskTypography.headlineLarge, StatusEmerald)
+                                }
+                            }
+                            if (event.notes.isNotBlank()) {
+                                Spacer(Modifier.height(8.dp))
+                                Text(event.notes, style = EventDeskTypography.bodyMedium, color = tokens.textMuted)
+                            }
+                        }
+                    }
+                }
+
+                // Active Modules Quick Summary Cards
+                item {
+                    Text(
+                        text = "Enabled Event Modules (${activeModules.size})",
+                        style = EventDeskTypography.titleLarge,
+                        color = tokens.textPrimary
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        activeModules.chunked(2).forEach { pair ->
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                pair.forEach { mod ->
+                                    GlassCard(
+                                        modifier = Modifier.weight(1f),
+                                        cornerRadius = 16.dp,
+                                        onClick = { selectedTab = mod },
+                                        contentPadding = PaddingValues(12.dp)
+                                    ) {
+                                        Row(verticalAlignment = Alignment.CenterVertically) {
+                                            Icon(mod.icon, contentDescription = null, tint = tokens.goldText, modifier = Modifier.size(18.dp))
+                                            Spacer(Modifier.width(8.dp))
+                                            Text(
+                                                text = mod.shortLabel,
+                                                style = EventDeskTypography.titleMedium,
+                                                color = tokens.textPrimary,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                        }
+                                        Spacer(Modifier.height(4.dp))
+                                        Text(
+                                            text = "${mod.futureGroup} ready",
+                                            style = EventDeskTypography.labelSmall,
+                                            color = StatusEmerald
+                                        )
+                                    }
+                                }
+                                if (pair.size == 1) Spacer(Modifier.weight(1f))
+                            }
+                        }
+                    }
+                }
+
+                // Quick Editable Checklist
+                item {
+                    Text(
+                        text = "Live Action Checklist (${event.checklist.count { it.done }}/${event.checklist.size})",
+                        style = EventDeskTypography.titleLarge,
+                        color = tokens.textPrimary
+                    )
+                }
+                items(event.checklist, key = { it.id }) { item ->
+                    GlassCard(
+                        cornerRadius = 14.dp,
+                        goldBorder = false,
+                        onClick = { onToggleChecklist(item.id) },
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp)
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Icon(
+                                imageVector = if (item.done) Icons.Rounded.CheckCircle else Icons.Rounded.RadioButtonUnchecked,
+                                contentDescription = null,
+                                tint = if (item.done) StatusEmerald else tokens.textMuted,
+                                modifier = Modifier.size(22.dp)
+                            )
+                            Spacer(Modifier.width(10.dp))
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = item.title,
+                                    style = EventDeskTypography.bodyLarge.copy(
+                                        textDecoration = if (item.done) TextDecoration.LineThrough else TextDecoration.None
+                                    ),
+                                    color = if (item.done) tokens.textMuted else tokens.textPrimary
+                                )
+                                Text(item.moduleId.shortLabel, style = EventDeskTypography.labelSmall, color = tokens.goldAccent)
+                            }
+                        }
+                    }
+                }
+                item {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        OutlinedTextField(
+                            value = newChecklistText,
+                            onValueChange = { newChecklistText = it },
+                            placeholder = { Text("Add checklist task...") },
+                            singleLine = true,
+                            modifier = Modifier.weight(1f)
+                        )
+                        Surface(
+                            onClick = {
+                                if (newChecklistText.isNotBlank()) {
+                                    onAddChecklist(newChecklistText, activeModules.firstOrNull() ?: ModuleId.RITUALS_CHECKLISTS)
+                                    newChecklistText = ""
+                                }
+                            },
+                            shape = RoundedCornerShape(14.dp),
+                            color = tokens.goldAccent,
+                            modifier = Modifier.minimumInteractiveComponentSize()
+                        ) {
+                            Icon(Icons.Rounded.Add, contentDescription = "Add checklist item", tint = Color(0xFF0B0F1A), modifier = Modifier.padding(12.dp))
+                        }
+                    }
+                }
+            }
+        } else if (selectedTab == ModuleId.CATERING) {
+            CateringTabScreen(
+                event = event,
+                cateringState = cateringState,
+                viewModel = cateringViewModel,
+                isOwner = isOwner,
+                ownerFieldMode = ownerFieldMode,
+                activeActorCode = activeActorCode,
+                activeRoleName = activeRoleName,
+                privacyMasked = privacyMasked,
+                shareLanguage = shareLanguage,
+                onToggleSubFeature = onToggleSubFeature,
+                onOpenRecipeStudio = onOpenRecipeStudio,
+                onToast = onShareFeedback
+            )
+        } else if (selectedTab == ModuleId.CATERING) {
+            CateringTabScreen(
+                event = event,
+                cateringState = cateringState,
+                viewModel = cateringViewModel,
+                isOwner = isOwner,
+                ownerFieldMode = ownerFieldMode,
+                activeActorCode = activeActorCode,
+                activeRoleName = activeRoleName,
+                privacyMasked = privacyMasked,
+                shareLanguage = shareLanguage,
+                onToggleSubFeature = onToggleSubFeature,
+                onOpenRecipeStudio = onOpenRecipeStudio,
+                onToast = onShareFeedback
+            )
+        } else {
+            val module = selectedTab!!
+            val subFeatures = MasterLibraryDefaults.subFeaturesFor(module)
+            LazyColumn(
+                modifier = Modifier.fillMaxSize(),
+                contentPadding = PaddingValues(14.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                item {
+                    GlassCard(cornerRadius = 20.dp, strong = true, contentPadding = PaddingValues(16.dp)) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(46.dp)
+                                    .clip(RoundedCornerShape(14.dp))
+                                    .background(tokens.goldAccent.copy(alpha = 0.18f)),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(module.icon, contentDescription = null, tint = tokens.goldText, modifier = Modifier.size(24.dp))
+                            }
+                            Spacer(Modifier.width(12.dp))
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(module.displayName, style = EventDeskTypography.headlineLarge, color = tokens.textPrimary)
+                                Text(module.description, style = EventDeskTypography.bodyMedium, color = tokens.textMuted)
+                            }
+                            IconButton(
+                                onClick = { showTier3DrawerFor = module },
+                                modifier = Modifier.testTag("tier3_gear_button")
+                            ) {
+                                Icon(Icons.Rounded.Settings, contentDescription = "Module sub-features", tint = tokens.goldAccent)
+                            }
+                        }
+                        Spacer(Modifier.height(12.dp))
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            StatusPill(label = "${module.futureGroup} SHELL", color = StatusEmerald, dotVisible = false)
+                            StatusPill(label = selectedSubEventLabel, color = tokens.goldAccent, dotVisible = false)
+                        }
+                    }
+                }
+
+                item {
+                    Text(
+                        text = "Active Sub-Features (Tap ⚙️ to customize)",
+                        style = EventDeskTypography.titleMedium,
+                        color = tokens.textPrimary
+                    )
+                }
+                items(subFeatures, key = { it.key }) { def ->
+                    val key = MasterLibraryDefaults.subFeatureKey(module, def.key)
+                    val enabled = event.subFeatureOverrides[key] ?: def.defaultEnabled
+                    if (enabled) {
+                        GlassCard(cornerRadius = 16.dp, goldBorder = false, contentPadding = PaddingValues(14.dp)) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Icon(Icons.Rounded.CheckCircle, contentDescription = null, tint = StatusEmerald, modifier = Modifier.size(18.dp))
+                                Spacer(Modifier.width(10.dp))
+                                Column {
+                                    Text(def.label, style = EventDeskTypography.titleMedium, color = tokens.textPrimary)
+                                    Text(def.description, style = EventDeskTypography.bodyMedium, color = tokens.textMuted)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    if (showTier3DrawerFor != null) {
+        SubFeatureDrawerSheet(
+            moduleId = showTier3DrawerFor!!,
+            overrides = event.subFeatureOverrides,
+            onToggleSubFeature = onToggleSubFeature,
+            onDismiss = { showTier3DrawerFor = null }
+        )
+    }
+
+    if (showPdfShareDialog) {
+        val sharePreview = LocalizationEngine.formatShareGreeting(shareLanguage, event.title, event.venue)
+        Dialog(onDismissRequest = { showPdfShareDialog = false }) {
+            GlassCard(cornerRadius = 22.dp, strong = true, contentPadding = PaddingValues(18.dp)) {
+                Text("PDF & WhatsApp Brief", style = EventDeskTypography.headlineLarge, color = tokens.goldText)
+                Spacer(Modifier.height(6.dp))
+                Text("Share Language: ${shareLanguage.nativeName} (${shareLanguage.englishName})", style = EventDeskTypography.labelMedium, color = StatusEmerald)
+                Spacer(Modifier.height(10.dp))
+                Surface(color = tokens.chipFill, shape = RoundedCornerShape(12.dp)) {
+                    Text(
+                        text = "$sharePreview\n• Date: ${event.startDate} – ${event.endDate}\n• Guests: ${event.guestCount}\n• Modules: ${activeModules.joinToString { it.shortLabel }}",
+                        style = EventDeskTypography.bodyMedium,
+                        color = tokens.textPrimary,
+                        modifier = Modifier.padding(12.dp)
+                    )
+                }
+                Spacer(Modifier.height(14.dp))
+                GoldPrimaryButton(
+                    text = "Export PDF Brief (Preview)",
+                    onClick = {
+                        onShareFeedback("Brief prepared in ${shareLanguage.englishName} for WhatsApp share")
+                        showPdfShareDialog = false
+                    },
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
+        }
+    }
+
+    if (showTeamDialog) {
+        Dialog(onDismissRequest = { showTeamDialog = false }) {
+            GlassCard(cornerRadius = 22.dp, strong = true, contentPadding = PaddingValues(18.dp)) {
+                Text("Assigned Event Team", style = EventDeskTypography.headlineLarge, color = tokens.goldText)
+                Spacer(Modifier.height(10.dp))
+                teamMembers.forEach { member ->
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = 6.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(member.name, style = EventDeskTypography.titleMedium, color = tokens.textPrimary)
+                            Text("${member.role.title} • ${member.accessCode}", style = EventDeskTypography.labelMedium, color = tokens.textMuted)
+                        }
+                        StatusPill(
+                            label = if (member.isTemporary) "48H" else "STAFF",
+                            color = if (member.isTemporary) StatusAmber else StatusEmerald,
+                            dotVisible = false
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun WorkspaceTabPill(
+    label: String,
+    selected: Boolean,
+    onClick: () -> Unit
+) {
+    val tokens = EventDeskTokens.current
+    Surface(
+        onClick = onClick,
+        shape = RoundedCornerShape(50),
+        color = if (selected) tokens.goldAccent else tokens.chipFill,
+        border = BorderStroke(1.dp, if (selected) tokens.goldAccent else tokens.subtleBorder),
+        modifier = Modifier.minimumInteractiveComponentSize()
+    ) {
+        Box(
+            modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
+            contentAlignment = Alignment.Center
+        ) {
+            Text(
+                text = label,
+                style = EventDeskTypography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                color = if (selected) Color(0xFF0B0F1A) else tokens.textPrimary,
+                maxLines = 1
+            )
+        }
+    }
+}

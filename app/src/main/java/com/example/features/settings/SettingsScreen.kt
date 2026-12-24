@@ -1,0 +1,554 @@
+package com.example.features.settings
+
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.automirrored.rounded.ArrowForward
+import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.CloudOff
+import androidx.compose.material.icons.rounded.DarkMode
+import androidx.compose.material.icons.rounded.Groups
+import androidx.compose.material.icons.rounded.Language
+import androidx.compose.material.icons.rounded.LibraryBooks
+import androidx.compose.material.icons.rounded.LightMode
+import androidx.compose.material.icons.rounded.Restore
+import androidx.compose.material.icons.rounded.Sync
+import androidx.compose.material.icons.rounded.Tune
+import androidx.compose.material.icons.rounded.Wifi
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.minimumInteractiveComponentSize
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
+import com.example.core.i18n.AppLanguage
+import com.example.core.sync.CloudConfig
+import com.example.core.sync.SyncTransportType
+import com.example.core.types.AppRole
+import com.example.features.workspace.EventDeskUiState
+import com.example.ui.theme.EventDeskTokens
+import com.example.ui.theme.EventDeskTypography
+import com.example.ui.theme.GlassCard
+import com.example.ui.theme.GoldPrimaryButton
+import com.example.ui.theme.StatusAmber
+import com.example.ui.theme.StatusEmerald
+import com.example.ui.theme.StatusPill
+import com.example.ui.theme.StatusSapphire
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+fun SettingsScreen(
+    state: EventDeskUiState,
+    onBack: () -> Unit,
+    onToggleTheme: () -> Unit,
+    onOpenModuleStudio: () -> Unit,
+    onOpenRecipeStudio: () -> Unit,
+    onSelectUiLanguage: (AppLanguage) -> Unit,
+    onSelectShareLanguage: (AppLanguage) -> Unit,
+    onTriggerSync: (SyncTransportType) -> Unit,
+    onAddLibraryItem: (String, String, String, String) -> Unit,
+    onResetLibrary: () -> Unit,
+    onAddTeamMember: (String, AppRole, String, Boolean, String?) -> Unit
+) {
+    val tokens = EventDeskTokens.current
+    var showLibraryDialog by remember { mutableStateOf(false) }
+    var showTeamDialog by remember { mutableStateOf(false) }
+    BackHandler { onBack() }
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(tokens.backgroundBrush)
+            .statusBarsPadding()
+            .navigationBarsPadding()
+            .testTag("settings_screen")
+    ) {
+        // Header
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 8.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            IconButton(onClick = onBack, modifier = Modifier.testTag("settings_back_button")) {
+                Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Back", tint = tokens.textPrimary)
+            }
+            Column(modifier = Modifier.weight(1f)) {
+                Text(state.strings.settings, style = EventDeskTypography.headlineLarge, color = tokens.goldText)
+                Text("Business ID: ${state.activeWorkspaceCode} • Offline-First OS", style = EventDeskTypography.labelMedium, color = tokens.textMuted)
+            }
+        }
+
+        LazyColumn(
+            modifier = Modifier.fillMaxSize(),
+            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            // 1. Tier 1 Business Module Studio entry
+            item {
+                GlassCard(
+                    cornerRadius = 18.dp,
+                    strong = true,
+                    onClick = onOpenModuleStudio,
+                    contentPadding = PaddingValues(16.dp),
+                    modifier = Modifier.testTag("settings_module_studio_card")
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Box(
+                            modifier = Modifier
+                                .size(42.dp)
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(tokens.goldAccent.copy(alpha = 0.18f)),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(Icons.Rounded.Tune, contentDescription = null, tint = tokens.goldText)
+                        }
+                        Spacer(Modifier.width(12.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text("Business Module Studio", style = EventDeskTypography.titleLarge, color = tokens.textPrimary)
+                            Text("Tier 1 • ${state.enabledGlobalModules.size}/10 modules enabled globally", style = EventDeskTypography.labelMedium, color = tokens.textMuted)
+                        }
+                        Icon(Icons.AutoMirrored.Rounded.ArrowForward, contentDescription = null, tint = tokens.goldAccent)
+                    }
+                }
+            }
+
+            // 2. Dual Theme Mode
+            item {
+                GlassCard(cornerRadius = 18.dp, goldBorder = false, contentPadding = PaddingValues(16.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(
+                            imageVector = if (state.prefs.isDarkTheme) Icons.Rounded.DarkMode else Icons.Rounded.LightMode,
+                            contentDescription = null,
+                            tint = tokens.goldText
+                        )
+                        Spacer(Modifier.width(12.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = if (state.prefs.isDarkTheme) "Banquet Dark Glass" else "Outdoor Daylight Glass",
+                                style = EventDeskTypography.titleMedium,
+                                color = tokens.textPrimary
+                            )
+                            Text("Switch for bright outdoor sunlight legibility", style = EventDeskTypography.labelMedium, color = tokens.textMuted)
+                        }
+                        Switch(
+                            checked = state.prefs.isDarkTheme,
+                            onCheckedChange = { onToggleTheme() },
+                            colors = SwitchDefaults.colors(checkedThumbColor = tokens.bgTop, checkedTrackColor = tokens.goldAccent)
+                        )
+                    }
+                }
+            }
+
+            // 3. 8-Language Pan-India Engine (UI + Document/WhatsApp Share)
+            item {
+                GlassCard(cornerRadius = 18.dp, contentPadding = PaddingValues(16.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(Icons.Rounded.Language, contentDescription = null, tint = tokens.goldText)
+                        Spacer(Modifier.width(8.dp))
+                        Text("Pan-India 8-Language Engine", style = EventDeskTypography.titleLarge, color = tokens.textPrimary)
+                    }
+                    Spacer(Modifier.height(10.dp))
+                    Text("DEVICE APP UI LANGUAGE", style = EventDeskTypography.labelSmall, color = tokens.textMuted)
+                    Spacer(Modifier.height(6.dp))
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        AppLanguage.entries.forEach { lang ->
+                            val selected = state.prefs.uiLanguage == lang
+                            Surface(
+                                onClick = { onSelectUiLanguage(lang) },
+                                shape = RoundedCornerShape(12.dp),
+                                color = if (selected) tokens.goldAccent else tokens.chipFill,
+                                border = BorderStroke(1.dp, if (selected) tokens.goldAccent else tokens.subtleBorder),
+                                modifier = Modifier
+                                    .minimumInteractiveComponentSize()
+                                    .testTag("ui_lang_${lang.code}")
+                            ) {
+                                Text(
+                                    text = lang.nativeName,
+                                    style = EventDeskTypography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                                    color = if (selected) Color(0xFF0B0F1A) else tokens.textPrimary,
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
+                                )
+                            }
+                        }
+                    }
+
+                    Spacer(Modifier.height(14.dp))
+                    Text("DOCUMENT / WHATSAPP SHARE LANGUAGE", style = EventDeskTypography.labelSmall, color = tokens.textMuted)
+                    Spacer(Modifier.height(6.dp))
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        AppLanguage.entries.forEach { lang ->
+                            val selected = state.prefs.shareLanguage == lang
+                            Surface(
+                                onClick = { onSelectShareLanguage(lang) },
+                                shape = RoundedCornerShape(12.dp),
+                                color = if (selected) StatusEmerald.copy(alpha = 0.25f) else tokens.chipFill,
+                                border = BorderStroke(1.dp, if (selected) StatusEmerald else tokens.subtleBorder),
+                                modifier = Modifier.minimumInteractiveComponentSize()
+                            ) {
+                                Text(
+                                    text = lang.nativeName,
+                                    style = EventDeskTypography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                                    color = if (selected) StatusEmerald else tokens.textPrimary,
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            // 4. Master Library & Team Sub-ID Manager
+            item {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    GlassCard(
+                        modifier = Modifier
+                            .weight(1f)
+                            .testTag("open_master_library_button"),
+                        cornerRadius = 18.dp,
+                        onClick = { showLibraryDialog = true },
+                        contentPadding = PaddingValues(14.dp)
+                    ) {
+                        Icon(Icons.Rounded.LibraryBooks, contentDescription = null, tint = tokens.goldText)
+                        Spacer(Modifier.height(8.dp))
+                        Text("Master Library", style = EventDeskTypography.titleMedium, color = tokens.textPrimary)
+                        Text("${state.masterLibrary.size} editable templates", style = EventDeskTypography.labelMedium, color = tokens.textMuted)
+                    }
+                    GlassCard(
+                        modifier = Modifier
+                            .weight(1f)
+                            .testTag("open_team_manager_button"),
+                        cornerRadius = 18.dp,
+                        onClick = { showTeamDialog = true },
+                        contentPadding = PaddingValues(14.dp)
+                    ) {
+                        Icon(Icons.Rounded.Groups, contentDescription = null, tint = StatusSapphire)
+                        Spacer(Modifier.height(8.dp))
+                        Text("Team Sub-IDs", style = EventDeskTypography.titleMedium, color = tokens.textPrimary)
+                        Text("${state.teamMembers.size} issued codes", style = EventDeskTypography.labelMedium, color = tokens.textMuted)
+                    }
+                }
+                Spacer(Modifier.height(10.dp))
+                GlassCard(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("settings_recipe_studio_card"),
+                    cornerRadius = 18.dp,
+                    goldBorder = true,
+                    onClick = onOpenRecipeStudio,
+                    contentPadding = PaddingValues(14.dp)
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(Icons.Rounded.LibraryBooks, contentDescription = null, tint = tokens.goldText)
+                        Spacer(Modifier.width(10.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text("Editable Recipe Studio", style = EventDeskTypography.titleMedium, color = tokens.textPrimary)
+                            Text("Pan-India dishes, base guest counts & ingredients", style = EventDeskTypography.labelMedium, color = tokens.textMuted)
+                        }
+                        Icon(Icons.AutoMirrored.Rounded.ArrowForward, contentDescription = null, tint = tokens.goldAccent)
+                    }
+                }
+            }
+
+            // 5. Sync Hub Preview (3 server-free + dormant cloud stub)
+            item {
+                GlassCard(
+                    cornerRadius = 20.dp,
+                    strong = true,
+                    contentPadding = PaddingValues(16.dp),
+                    modifier = Modifier.testTag("sync_hub_card")
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Icon(Icons.Rounded.Sync, contentDescription = null, tint = tokens.goldText)
+                            Spacer(Modifier.width(8.dp))
+                            Text("Sync Hub Preview", style = EventDeskTypography.titleLarge, color = tokens.textPrimary)
+                        }
+                        StatusPill(
+                            label = "${state.pendingOutboxCount} OUTBOX",
+                            color = if (state.pendingOutboxCount > 0) StatusAmber else StatusEmerald,
+                            dotVisible = false
+                        )
+                    }
+                    Spacer(Modifier.height(4.dp))
+                    Text(
+                        text = "Audit Logs: ${state.auditLogs.size} recorded locally • Cloud Flag: ${CloudConfig.ENABLE_CLOUD_BACKEND}",
+                        style = EventDeskTypography.labelMedium,
+                        color = tokens.textMuted
+                    )
+                    Spacer(Modifier.height(12.dp))
+
+                    SyncTransportType.entries.forEach { transport ->
+                        val isCloudDormant = transport == SyncTransportType.CLOUD_DATABASE && !CloudConfig.ENABLE_CLOUD_BACKEND
+                        Surface(
+                            onClick = { onTriggerSync(transport) },
+                            shape = RoundedCornerShape(14.dp),
+                            color = tokens.chipFill,
+                            border = BorderStroke(
+                                1.dp,
+                                if (isCloudDormant) tokens.subtleBorder else tokens.glassBorder
+                            ),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(vertical = 4.dp)
+                                .minimumInteractiveComponentSize()
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(12.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Icon(
+                                    imageVector = when (transport) {
+                                        SyncTransportType.LOCAL_WIFI -> Icons.Rounded.Wifi
+                                        SyncTransportType.CLOUD_DATABASE -> Icons.Rounded.CloudOff
+                                        else -> Icons.Rounded.Sync
+                                    },
+                                    contentDescription = null,
+                                    tint = if (isCloudDormant) tokens.textMuted else StatusEmerald,
+                                    modifier = Modifier.size(20.dp)
+                                )
+                                Spacer(Modifier.width(10.dp))
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(transport.title, style = EventDeskTypography.titleMedium.copy(fontSize = 13.sp), color = tokens.textPrimary)
+                                    Text(transport.subtitle, style = EventDeskTypography.labelMedium.copy(fontSize = 10.sp), color = tokens.textMuted)
+                                }
+                                StatusPill(
+                                    label = transport.badge,
+                                    color = if (isCloudDormant) tokens.textMuted else StatusEmerald,
+                                    dotVisible = false
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            item { Spacer(Modifier.height(24.dp)) }
+        }
+    }
+
+    if (showLibraryDialog) {
+        MasterLibraryDialog(
+            state = state,
+            onAdd = onAddLibraryItem,
+            onReset = onResetLibrary,
+            onDismiss = { showLibraryDialog = false }
+        )
+    }
+
+    if (showTeamDialog) {
+        TeamSubIdManagerDialog(
+            state = state,
+            onAddMember = onAddTeamMember,
+            onDismiss = { showTeamDialog = false }
+        )
+    }
+}
+
+@Composable
+private fun MasterLibraryDialog(
+    state: EventDeskUiState,
+    onAdd: (String, String, String, String) -> Unit,
+    onReset: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    val tokens = EventDeskTokens.current
+    var name by remember { mutableStateOf("") }
+    var subtitle by remember { mutableStateOf("") }
+
+    Dialog(onDismissRequest = onDismiss) {
+        GlassCard(cornerRadius = 22.dp, strong = true, contentPadding = PaddingValues(18.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text("Editable Master Library", style = EventDeskTypography.titleLarge, color = tokens.goldText)
+                TextButton(onClick = onReset) {
+                    Icon(Icons.Rounded.Restore, contentDescription = null, tint = StatusAmber, modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.width(4.dp))
+                    Text("Reset", color = StatusAmber)
+                }
+            }
+            Text("Zero-constant local DB templates for categories, presets & checklists.", style = EventDeskTypography.labelMedium, color = tokens.textMuted)
+            Spacer(Modifier.height(10.dp))
+
+            state.masterLibrary.take(6).forEach { item ->
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(vertical = 4.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(item.name, style = EventDeskTypography.titleMedium, color = tokens.textPrimary)
+                        Text(item.subtitle, style = EventDeskTypography.labelMedium, color = tokens.textMuted, maxLines = 1)
+                    }
+                    StatusPill(label = item.type, color = tokens.goldAccent, dotVisible = false)
+                }
+            }
+
+            Spacer(Modifier.height(10.dp))
+            OutlinedTextField(
+                value = name,
+                onValueChange = { name = it },
+                label = { Text("New Category Name") },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth()
+            )
+            Spacer(Modifier.height(6.dp))
+            OutlinedTextField(
+                value = subtitle,
+                onValueChange = { subtitle = it },
+                label = { Text("Short description") },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth()
+            )
+            Spacer(Modifier.height(12.dp))
+            GoldPrimaryButton(
+                text = "Add to Master Library",
+                enabled = name.isNotBlank(),
+                onClick = {
+                    onAdd("CATEGORY", name, subtitle, "CATERING,DECOR_FLORALS,LIGHTING_SOUND")
+                    name = ""
+                    subtitle = ""
+                },
+                modifier = Modifier.fillMaxWidth()
+            )
+        }
+    }
+}
+
+@Composable
+private fun TeamSubIdManagerDialog(
+    state: EventDeskUiState,
+    onAddMember: (String, AppRole, String, Boolean, String?) -> Unit,
+    onDismiss: () -> Unit
+) {
+    val tokens = EventDeskTokens.current
+    var name by remember { mutableStateOf("") }
+    var phone by remember { mutableStateOf("") }
+    var isTemp by remember { mutableStateOf(false) }
+
+    Dialog(onDismissRequest = onDismiss) {
+        GlassCard(cornerRadius = 22.dp, strong = true, contentPadding = PaddingValues(18.dp)) {
+            Text("Team Sub-ID Manager", style = EventDeskTypography.titleLarge, color = tokens.goldText)
+            Spacer(Modifier.height(8.dp))
+            state.teamMembers.forEach { member ->
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(vertical = 5.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(member.name, style = EventDeskTypography.titleMedium, color = tokens.textPrimary)
+                        Text("${member.accessCode} • ${member.role.title}", style = EventDeskTypography.labelMedium, color = tokens.textMuted)
+                    }
+                    StatusPill(
+                        label = member.expiresInLabel,
+                        color = if (member.isTemporary) StatusAmber else StatusEmerald,
+                        dotVisible = false
+                    )
+                }
+            }
+            Spacer(Modifier.height(10.dp))
+            OutlinedTextField(
+                value = name,
+                onValueChange = { name = it },
+                label = { Text("Supervisor Name") },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth()
+            )
+            Spacer(Modifier.height(6.dp))
+            OutlinedTextField(
+                value = phone,
+                onValueChange = { phone = it },
+                label = { Text("Phone Number") },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth()
+            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Text("48h Temporary Event Code", style = EventDeskTypography.bodyMedium, color = tokens.textPrimary)
+                Switch(checked = isTemp, onCheckedChange = { isTemp = it })
+            }
+            Spacer(Modifier.height(8.dp))
+            GoldPrimaryButton(
+                text = if (isTemp) "Issue 48h Temp Code" else "Issue Permanent Sub-ID",
+                enabled = name.isNotBlank(),
+                onClick = {
+                    onAddMember(
+                        name,
+                        if (isTemp) AppRole.LOGISTICS_SUPERVISOR else AppRole.KITCHEN_SUPERVISOR,
+                        phone,
+                        isTemp,
+                        state.events.firstOrNull()?.id
+                    )
+                    name = ""
+                    phone = ""
+                },
+                modifier = Modifier.fillMaxWidth(),
+                leadingContent = {
+                    Icon(Icons.Rounded.Add, contentDescription = null, tint = Color(0xFF0B0F1A), modifier = Modifier.size(18.dp))
+                }
+            )
+        }
+    }
+}

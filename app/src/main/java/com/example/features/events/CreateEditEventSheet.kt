@@ -1,0 +1,441 @@
+package com.example.features.events
+
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.minimumInteractiveComponentSize
+import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.example.core.library.MasterLibraryDefaults
+import com.example.core.types.EventRecord
+import com.example.core.types.MasterLibraryItem
+import com.example.core.types.ModuleId
+import com.example.core.types.SubEvent
+import com.example.ui.theme.EventDeskTokens
+import com.example.ui.theme.EventDeskTypography
+import com.example.ui.theme.GlassCard
+import com.example.ui.theme.GoldPrimaryButton
+import com.example.ui.theme.StatusPill
+import java.util.UUID
+
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
+@Composable
+fun CreateEditEventSheet(
+    editingEvent: EventRecord?,
+    categories: List<MasterLibraryItem>,
+    enabledGlobalModules: Set<ModuleId>,
+    onSave: (
+        editingId: String?,
+        title: String,
+        categoryId: String,
+        categoryLabel: String,
+        clientName: String,
+        clientPhone: String,
+        venue: String,
+        startDate: String,
+        endDate: String,
+        guestCount: Int,
+        totalBudget: Long,
+        enabledModules: List<ModuleId>,
+        subEvents: List<SubEvent>
+    ) -> Unit,
+    onDismiss: () -> Unit
+) {
+    val tokens = EventDeskTokens.current
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    BackHandler { onDismiss() }
+
+    val availableCats = categories.ifEmpty { MasterLibraryDefaults.defaultCategories }
+    var selectedCatId by remember { mutableStateOf(editingEvent?.categoryId ?: availableCats.first().id) }
+    var selectedCatLabel by remember { mutableStateOf(editingEvent?.categoryLabel ?: availableCats.first().name) }
+    var title by remember { mutableStateOf(editingEvent?.title ?: "") }
+    var clientName by remember { mutableStateOf(editingEvent?.clientName ?: "") }
+    var clientPhone by remember { mutableStateOf(editingEvent?.clientPhone ?: "") }
+    var venue by remember { mutableStateOf(editingEvent?.venue ?: "") }
+    var startDate by remember { mutableStateOf(editingEvent?.startDate ?: "14 Feb 2027") }
+    var endDate by remember { mutableStateOf(editingEvent?.endDate ?: "15 Feb 2027") }
+    var guestCountText by remember { mutableStateOf((editingEvent?.guestCount ?: 350).toString()) }
+    var budgetText by remember { mutableStateOf((editingEvent?.totalBudget ?: 550000L).toString()) }
+
+    val selectedModules = remember {
+        mutableStateListOf<ModuleId>().apply {
+            addAll(editingEvent?.enabledModules ?: listOf(ModuleId.CATERING, ModuleId.DECOR_FLORALS, ModuleId.LIGHTING_SOUND))
+        }
+    }
+    var showHiddenModules by remember { mutableStateOf(false) }
+
+    val subEvents = remember {
+        mutableStateListOf<SubEvent>().apply {
+            if (editingEvent != null && editingEvent.subEvents.isNotEmpty()) {
+                addAll(editingEvent.subEvents)
+            } else {
+                add(SubEvent(name = "Main Ceremony", dateLabel = "Day 1", timeLabel = "07:00 PM", guestCount = 350))
+            }
+        }
+    }
+    var newSubEventName by remember { mutableStateOf("") }
+
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = sheetState,
+        containerColor = tokens.bgBottom,
+        contentColor = tokens.textPrimary
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .navigationBarsPadding()
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 18.dp, vertical = 6.dp)
+                .testTag("create_edit_event_sheet")
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column {
+                    Text(
+                        text = if (editingEvent == null) "Create New Event" else "Edit Event & Scope",
+                        style = EventDeskTypography.headlineLarge,
+                        color = tokens.goldText
+                    )
+                    Text(
+                        text = "Configure sessions & Tier 2 event module scope",
+                        style = EventDeskTypography.labelMedium,
+                        color = tokens.textMuted
+                    )
+                }
+                IconButton(onClick = onDismiss) {
+                    Icon(Icons.Rounded.Close, contentDescription = "Close", tint = tokens.textMuted)
+                }
+            }
+
+            Spacer(Modifier.height(14.dp))
+            Text("EVENT CATEGORY", style = EventDeskTypography.labelSmall, color = tokens.textMuted)
+            Spacer(Modifier.height(6.dp))
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                availableCats.forEach { cat ->
+                    val selected = selectedCatId == cat.id
+                    Surface(
+                        onClick = {
+                            selectedCatId = cat.id
+                            selectedCatLabel = cat.name
+                        },
+                        shape = RoundedCornerShape(12.dp),
+                        color = if (selected) tokens.goldAccent else tokens.chipFill,
+                        border = BorderStroke(1.dp, if (selected) tokens.goldAccent else tokens.subtleBorder),
+                        modifier = Modifier.minimumInteractiveComponentSize()
+                    ) {
+                        Text(
+                            text = cat.name,
+                            style = EventDeskTypography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                            color = if (selected) Color(0xFF0B0F1A) else tokens.textPrimary,
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp)
+                        )
+                    }
+                }
+            }
+
+            Spacer(Modifier.height(14.dp))
+            OutlinedTextField(
+                value = title,
+                onValueChange = { title = it },
+                label = { Text("Event Title *") },
+                placeholder = { Text("e.g. Sharma Reception Gala") },
+                singleLine = true,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("event_title_input")
+            )
+            Spacer(Modifier.height(8.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedTextField(
+                    value = clientName,
+                    onValueChange = { clientName = it },
+                    label = { Text("Client Name") },
+                    singleLine = true,
+                    modifier = Modifier.weight(1f)
+                )
+                OutlinedTextField(
+                    value = clientPhone,
+                    onValueChange = { clientPhone = it },
+                    label = { Text("Phone") },
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
+                    modifier = Modifier.weight(1f)
+                )
+            }
+            Spacer(Modifier.height(8.dp))
+            OutlinedTextField(
+                value = venue,
+                onValueChange = { venue = it },
+                label = { Text("Venue / City") },
+                placeholder = { Text("e.g. Taj Bengal Lawn, Kolkata") },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth()
+            )
+            Spacer(Modifier.height(8.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedTextField(
+                    value = startDate,
+                    onValueChange = { startDate = it },
+                    label = { Text("Start Date") },
+                    singleLine = true,
+                    modifier = Modifier.weight(1f)
+                )
+                OutlinedTextField(
+                    value = endDate,
+                    onValueChange = { endDate = it },
+                    label = { Text("End Date") },
+                    singleLine = true,
+                    modifier = Modifier.weight(1f)
+                )
+            }
+            Spacer(Modifier.height(8.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedTextField(
+                    value = guestCountText,
+                    onValueChange = { guestCountText = it.filter { ch -> ch.isDigit() } },
+                    label = { Text("Guests") },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                    singleLine = true,
+                    modifier = Modifier.weight(1f)
+                )
+                OutlinedTextField(
+                    value = budgetText,
+                    onValueChange = { budgetText = it.filter { ch -> ch.isDigit() } },
+                    label = { Text("Budget (₹)") },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                    singleLine = true,
+                    modifier = Modifier.weight(1f)
+                )
+            }
+
+            // Sub-Events section
+            Spacer(Modifier.height(16.dp))
+            Text("SUB-EVENTS / SESSIONS", style = EventDeskTypography.labelSmall, color = tokens.textMuted)
+            Spacer(Modifier.height(6.dp))
+            subEvents.forEachIndexed { idx, sub ->
+                GlassCard(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(vertical = 3.dp),
+                    cornerRadius = 12.dp,
+                    goldBorder = false,
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "${sub.name} • ${sub.dateLabel}",
+                            style = EventDeskTypography.bodyMedium,
+                            color = tokens.textPrimary,
+                            modifier = Modifier.weight(1f)
+                        )
+                        IconButton(onClick = { subEvents.removeAt(idx) }) {
+                            Icon(Icons.Rounded.DeleteOutline, contentDescription = "Remove session", tint = tokens.textMuted, modifier = Modifier.size(18.dp))
+                        }
+                    }
+                }
+            }
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                OutlinedTextField(
+                    value = newSubEventName,
+                    onValueChange = { newSubEventName = it },
+                    placeholder = { Text("Add Haldi / Sangeet / Keynote...") },
+                    singleLine = true,
+                    modifier = Modifier.weight(1f)
+                )
+                Surface(
+                    onClick = {
+                        if (newSubEventName.isNotBlank()) {
+                            subEvents.add(
+                                SubEvent(
+                                    id = UUID.randomUUID().toString(),
+                                    name = newSubEventName.trim(),
+                                    dateLabel = startDate,
+                                    timeLabel = "TBD",
+                                    guestCount = guestCountText.toIntOrNull() ?: 150
+                                )
+                            )
+                            newSubEventName = ""
+                        }
+                    },
+                    shape = RoundedCornerShape(12.dp),
+                    color = tokens.goldAccent.copy(alpha = 0.2f),
+                    modifier = Modifier.minimumInteractiveComponentSize()
+                ) {
+                    Icon(
+                        Icons.Rounded.Add,
+                        contentDescription = "Add sub-event",
+                        tint = tokens.goldText,
+                        modifier = Modifier.padding(12.dp)
+                    )
+                }
+            }
+
+            // Tier 2 Event Scope Selector
+            Spacer(Modifier.height(18.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text("TIER 2 • PRESET SCOPE", style = EventDeskTypography.labelSmall, color = tokens.textMuted)
+                StatusPill(label = "${selectedModules.size} ON", color = tokens.goldAccent, dotVisible = false)
+            }
+            Spacer(Modifier.height(8.dp))
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                MasterLibraryDefaults.defaultPresets.forEach { preset ->
+                    Surface(
+                        onClick = {
+                            selectedModules.clear()
+                            val filtered = preset.modules.filter { showHiddenModules || it in enabledGlobalModules }
+                            selectedModules.addAll(filtered.ifEmpty { preset.modules.take(1) })
+                        },
+                        shape = RoundedCornerShape(12.dp),
+                        color = tokens.goldAccent.copy(alpha = 0.14f),
+                        border = BorderStroke(1.dp, tokens.glassBorder),
+                        modifier = Modifier.minimumInteractiveComponentSize()
+                    ) {
+                        Text(
+                            text = preset.name,
+                            style = EventDeskTypography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                            color = tokens.goldText,
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp)
+                        )
+                    }
+                }
+            }
+
+            Spacer(Modifier.height(10.dp))
+            val displayedModules = if (showHiddenModules) ModuleId.entries else ModuleId.entries.filter { it in enabledGlobalModules }
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                displayedModules.forEach { mod ->
+                    val on = mod in selectedModules
+                    Surface(
+                        onClick = {
+                            if (on) selectedModules.remove(mod) else selectedModules.add(mod)
+                        },
+                        shape = RoundedCornerShape(12.dp),
+                        color = if (on) tokens.goldAccent else tokens.chipFill,
+                        border = BorderStroke(1.dp, if (on) tokens.goldAccent else tokens.subtleBorder),
+                        modifier = Modifier.minimumInteractiveComponentSize()
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(
+                                imageVector = if (on) Icons.Rounded.Check else mod.icon,
+                                contentDescription = null,
+                                tint = if (on) Color(0xFF0B0F1A) else tokens.textMuted,
+                                modifier = Modifier.size(15.dp)
+                            )
+                            Spacer(Modifier.width(5.dp))
+                            Text(
+                                text = mod.shortLabel,
+                                style = EventDeskTypography.labelMedium.copy(fontWeight = FontWeight.SemiBold, fontSize = 11.sp),
+                                color = if (on) Color(0xFF0B0F1A) else tokens.textPrimary
+                            )
+                        }
+                    }
+                }
+            }
+
+            if (enabledGlobalModules.size < ModuleId.entries.size) {
+                TextButton(onClick = { showHiddenModules = !showHiddenModules }) {
+                    Text(
+                        text = if (showHiddenModules) "Hide globally disabled modules" else "Show hidden modules (${ModuleId.entries.size - enabledGlobalModules.size})",
+                        color = tokens.goldText
+                    )
+                }
+            }
+
+            Spacer(Modifier.height(18.dp))
+            GoldPrimaryButton(
+                text = if (editingEvent == null) "Launch Event Workspace" else "Save Event Changes",
+                enabled = title.isNotBlank(),
+                onClick = {
+                    onSave(
+                        editingEvent?.id,
+                        title,
+                        selectedCatId,
+                        selectedCatLabel,
+                        clientName,
+                        clientPhone,
+                        venue,
+                        startDate,
+                        endDate,
+                        guestCountText.toIntOrNull() ?: 150,
+                        budgetText.toLongOrNull() ?: 0L,
+                        selectedModules.toList(),
+                        subEvents.toList()
+                    )
+                },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("save_event_button")
+            )
+            Spacer(Modifier.height(22.dp))
+        }
+    }
+}

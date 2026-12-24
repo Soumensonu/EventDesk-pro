@@ -1,0 +1,153 @@
+package com.example.ui.theme
+
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Shapes
+import androidx.compose.material3.darkColorScheme
+import androidx.compose.material3.lightColorScheme
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.unit.dp
+
+@Immutable
+data class EventDeskGlassTokens(
+    val isDark: Boolean,
+    val bgTop: Color,
+    val bgBottom: Color,
+    val glassFill: Color,
+    val glassFillStrong: Color,
+    val glassBorder: Color,
+    val subtleBorder: Color,
+    val goldAccent: Color,
+    val goldText: Color,
+    val textPrimary: Color,
+    val textMuted: Color,
+    val chipFill: Color,
+    val scrim: Color,
+    val goldBrush: Brush,
+    val backgroundBrush: Brush
+)
+
+val DarkGlassTokens = EventDeskGlassTokens(
+    isDark = true,
+    bgTop = ObsidianBgTop,
+    bgBottom = ObsidianBgBottom,
+    glassFill = ObsidianGlassFill,
+    glassFillStrong = ObsidianGlassFillStrong,
+    glassBorder = ObsidianGlassBorder,
+    subtleBorder = ObsidianSubtleBorder,
+    goldAccent = GoldPrimary,
+    goldText = GoldHighlight,
+    textPrimary = PearlText,
+    textMuted = SlateMuted,
+    chipFill = Color(0x1FFFFFFF),
+    scrim = Color(0xB8060810),
+    goldBrush = Brush.linearGradient(
+        colors = listOf(GoldHighlight, GoldPrimary, GoldShadow)
+    ),
+    backgroundBrush = Brush.verticalGradient(
+        colors = listOf(ObsidianBgTop, ObsidianBgBottom, Color(0xFF0E1424))
+    )
+)
+
+val LightGlassTokens = EventDeskGlassTokens(
+    isDark = false,
+    bgTop = DaylightBgTop,
+    bgBottom = DaylightBgBottom,
+    glassFill = DaylightGlassFill,
+    glassFillStrong = DaylightGlassFillStrong,
+    glassBorder = DaylightGlassBorder,
+    subtleBorder = DaylightSubtleBorder,
+    goldAccent = GoldShadow,
+    goldText = GoldDeep,
+    textPrimary = DaylightText,
+    textMuted = DaylightMuted,
+    chipFill = Color(0x120F172A),
+    scrim = Color(0x700F172A),
+    goldBrush = Brush.linearGradient(
+        colors = listOf(GoldPrimary, GoldShadow, GoldDeep)
+    ),
+    backgroundBrush = Brush.verticalGradient(
+        colors = listOf(DaylightBgTop, DaylightBgBottom, Color(0xFFF3EFE6))
+    )
+)
+
+val LocalGlassTokens = staticCompositionLocalOf { DarkGlassTokens }
+
+private val DarkColorScheme = darkColorScheme(
+    primary = GoldPrimary,
+    onPrimary = ObsidianBgTop,
+    primaryContainer = Color(0xFF2B2414),
+    onPrimaryContainer = GoldHighlight,
+    secondary = GoldHighlight,
+    onSecondary = ObsidianBgTop,
+    secondaryContainer = Color(0xFF1F2740),
+    onSecondaryContainer = PearlText,
+    tertiary = StatusEmerald,
+    onTertiary = Color.White,
+    background = ObsidianBgTop,
+    onBackground = PearlText,
+    surface = ObsidianSurface,
+    onSurface = PearlText,
+    surfaceVariant = Color(0xFF1D2640),
+    onSurfaceVariant = SlateMuted,
+    outline = ObsidianGlassBorder,
+    error = StatusCrimson,
+    onError = Color.White
+)
+
+private val LightColorScheme = lightColorScheme(
+    primary = GoldShadow,
+    onPrimary = Color.White,
+    primaryContainer = Color(0xFFF4EBD0),
+    onPrimaryContainer = GoldDeep,
+    secondary = GoldPrimary,
+    onSecondary = DaylightText,
+    secondaryContainer = Color(0xFFE7E2D6),
+    onSecondaryContainer = DaylightText,
+    tertiary = StatusEmerald,
+    onTertiary = Color.White,
+    background = DaylightBgTop,
+    onBackground = DaylightText,
+    surface = DaylightSurface,
+    onSurface = DaylightText,
+    surfaceVariant = Color(0xFFEAE5D9),
+    onSurfaceVariant = DaylightMuted,
+    outline = DaylightGlassBorder,
+    error = StatusCrimson,
+    onError = Color.White
+)
+
+val EventDeskShapes = Shapes(
+    small = RoundedCornerShape(12.dp),
+    medium = RoundedCornerShape(16.dp),
+    large = RoundedCornerShape(20.dp),
+    extraLarge = RoundedCornerShape(28.dp)
+)
+
+@Composable
+fun EventDeskTheme(
+    darkTheme: Boolean = true,
+    content: @Composable () -> Unit
+) {
+    val colorScheme = if (darkTheme) DarkColorScheme else LightColorScheme
+    val tokens = if (darkTheme) DarkGlassTokens else LightGlassTokens
+
+    CompositionLocalProvider(LocalGlassTokens provides tokens) {
+        MaterialTheme(
+            colorScheme = colorScheme,
+            typography = EventDeskTypography,
+            shapes = EventDeskShapes,
+            content = content
+        )
+    }
+}
+
+object EventDeskTokens {
+    val current: EventDeskGlassTokens
+        @Composable get() = LocalGlassTokens.current
+}

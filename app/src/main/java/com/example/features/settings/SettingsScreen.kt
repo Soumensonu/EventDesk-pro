@@ -27,12 +27,15 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.ArrowForward
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.Assessment
+import androidx.compose.material.icons.rounded.Build
 import androidx.compose.material.icons.rounded.CloudOff
 import androidx.compose.material.icons.rounded.DarkMode
 import androidx.compose.material.icons.rounded.Groups
 import androidx.compose.material.icons.rounded.Language
 import androidx.compose.material.icons.rounded.LibraryBooks
 import androidx.compose.material.icons.rounded.LightMode
+import androidx.compose.material.icons.rounded.People
 import androidx.compose.material.icons.rounded.Restore
 import androidx.compose.material.icons.rounded.Sync
 import androidx.compose.material.icons.rounded.Tune
@@ -90,7 +93,10 @@ fun SettingsScreen(
     onAddLibraryItem: (String, String, String, String) -> Unit,
     onResetLibrary: () -> Unit,
     onAddTeamMember: (String, AppRole, String, Boolean, String?) -> Unit,
-    onOpenSyncHub: () -> Unit = {}
+    onOpenSyncHub: () -> Unit = {},
+    onOpenMaintenance: () -> Unit = {},
+    onOpenClients: () -> Unit = {},
+    onOpenReportsCenter: () -> Unit = {}
 ) {
     val tokens = EventDeskTokens.current
     var showLibraryDialog by remember { mutableStateOf(false) }
@@ -265,6 +271,50 @@ fun SettingsScreen(
                             Text("Pan-India dishes, base guest counts & ingredients", style = EventDeskTypography.labelMedium, color = tokens.textMuted)
                         }
                         Icon(Icons.AutoMirrored.Rounded.ArrowForward, contentDescription = null, tint = tokens.goldAccent)
+                    }
+                }
+                Spacer(Modifier.height(10.dp))
+                GlassCard(
+                    modifier = Modifier.fillMaxWidth().testTag("settings_maintenance_card"),
+                    cornerRadius = 18.dp,
+                    onClick = onOpenMaintenance,
+                    contentPadding = PaddingValues(14.dp)
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(Icons.Rounded.Build, contentDescription = null, tint = StatusAmber)
+                        Spacer(Modifier.width(10.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text("Maintenance & Vehicle Expiry", style = EventDeskTypography.titleMedium, color = tokens.textPrimary)
+                            Text("Servicing, repairs, auto stock locks & Insurance/PUC reminders", style = EventDeskTypography.labelMedium, color = tokens.textMuted)
+                        }
+                        Icon(Icons.AutoMirrored.Rounded.ArrowForward, contentDescription = null, tint = tokens.goldAccent)
+                    }
+                }
+                Spacer(Modifier.height(10.dp))
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    GlassCard(
+                        modifier = Modifier.weight(1f).testTag("settings_clients_card"),
+                        cornerRadius = 18.dp,
+                        onClick = onOpenClients,
+                        contentPadding = PaddingValues(14.dp)
+                    ) {
+                        Icon(Icons.Rounded.People, contentDescription = null, tint = StatusEmerald)
+                        Spacer(Modifier.height(8.dp))
+                        Text("Clients CRM", style = EventDeskTypography.titleMedium, color = tokens.textPrimary)
+                        Text("Directory & notes", style = EventDeskTypography.labelMedium, color = tokens.textMuted)
+                    }
+                    if (state.isOwner) {
+                        GlassCard(
+                            modifier = Modifier.weight(1f).testTag("settings_reports_card"),
+                            cornerRadius = 18.dp,
+                            onClick = onOpenReportsCenter,
+                            contentPadding = PaddingValues(14.dp)
+                        ) {
+                            Icon(Icons.Rounded.Assessment, contentDescription = null, tint = tokens.goldText)
+                            Spacer(Modifier.height(8.dp))
+                            Text("Reports Center", style = EventDeskTypography.titleMedium, color = tokens.textPrimary)
+                            Text("PDF & WhatsApp", style = EventDeskTypography.labelMedium, color = tokens.textMuted)
+                        }
                     }
                 }
             }

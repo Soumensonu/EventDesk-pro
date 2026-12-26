@@ -25,6 +25,7 @@ class CateringRepository(context: Context) {
     private val plateDao = db.plateCountLogDao()
     private val leftoverDao = db.leftoverPantryDao()
     private val rulesDao = db.cateringRulesDao()
+    private val recipeRegionDao = db.recipeRegionDao()
     private val outboxDao = db.syncOutboxDao()
     private val auditDao = db.auditLogDao()
 
@@ -39,11 +40,33 @@ class CateringRepository(context: Context) {
     val leftovers: Flow<List<LeftoverSettlementEntity>> = leftoverDao.observeAllLeftovers()
     val pantryStock: Flow<List<OwnPantryStockEntity>> = leftoverDao.observePantry()
     val rules: Flow<CateringRulesEntity> = rulesDao.observeRules().map { it ?: CateringSeedData.defaultRules() }
+    val regions: Flow<List<RecipeRegionEntity>> = recipeRegionDao.observeAll()
 
     suspend fun ensureSeeded() {
         val now = System.currentTimeMillis()
         if (rulesDao.getRules() == null) {
             rulesDao.upsert(CateringSeedData.defaultRules(now))
+        }
+        if (recipeRegionDao.countAll() == 0) {
+            val defaults = listOf("Bengali", "North Indian", "South Indian", "Odia", "Pan-India")
+            recipeRegionDao.upsertAll(
+                defaults.mapIndexed { idx, name ->
+                    val slug = name.lowercase().replace(" ", "_").replace("-", "_")
+                    RecipeRegionEntity(
+                        id = "reg_default_$slug",
+                        workspaceId = SeedData.OWNER_WORKSPACE_ID,
+                        ownerBusinessId = SeedData.OWNER_BUSINESS_ID,
+                        updatedAt = now,
+                        updatedBy = SeedData.OWNER_BUSINESS_ID,
+                        syncStatus = SyncStatus.SYNCED.name,
+                        isDeleted = false,
+                        regionName = name,
+                        isDefault = true,
+                        isCustom = false,
+                        sortOrder = idx
+                    )
+                }
+            )
         }
         if (recipeDao.countRecipes() == 0) {
             val (r, ing) = CateringSeedData.defaultRecipesAndIngredients(now)
@@ -508,6 +531,43 @@ class CateringRepository(context: Context) {
         recipeDao.upsertRecipes(r)
         recipeDao.upsertIngredients(ing)
         enqueueAndAudit("RECIPE_LIBRARY", "DEFAULT", "RESET", "Reset default Pan-India recipes", actor)
+    }
+
+    suspend fun saveRegion(regionName: String, editingId: String?, actor: String): RecipeRegionEntity? {
+        val clean = regionName.trim()
+        if (clean.isEmpty()) return null
+        val now = System.currentTimeMillis()
+        val existingList = recipeRegionDao.observeAll().first()
+        val existing = editingId?.let { id -> recipeRegionDao.getById(id) }
+        val duplicate = existingList.firstOrNull {
+            it.regionName.equals(clean, ignoreCase = true) && it.id != editingId
+        }
+        if (duplicate != null) return duplicate
+
+        val id = existing?.id ?: "reg_cust_${UUID.randomUUID().toString().take(8)}"
+        val entity = RecipeRegionEntity(
+            id = id,
+            workspaceId = SeedData.OWNER_WORKSPACE_ID,
+            ownerBusinessId = SeedData.OWNER_BUSINESS_ID,
+            updatedAt = now,
+            updatedBy = actor,
+            syncStatus = SyncStatus.PENDING.name,
+            isDeleted = false,
+            regionName = clean,
+            isDefault = existing?.isDefault ?: false,
+            isCustom = existing?.isCustom ?: true,
+            sortOrder = existing?.sortOrder ?: ((existingList.maxOfOrNull { it.sortOrder } ?: 4) + 1)
+        )
+        recipeRegionDao.upsert(entity)
+        enqueueAndAudit("RECIPE_REGION", id, if (existing != null) "UPDATE" else "CREATE", "Saved recipe region $clean", actor)
+        return entity
+    }
+
+    suspend fun deleteRegion(id: String, actor: String) {
+        val existing = recipeRegionDao.getById(id) ?: return
+        if (existing.isDefault && !existing.isCustom) return
+        recipeRegionDao.softDelete(id, System.currentTimeMillis())
+        enqueueAndAudit("RECIPE_REGION", id, "DELETE", "Deleted recipe region ${existing.regionName}", actor)
     }
 
     private suspend fun enqueueAndAudit(entityType: String, entityId: String, op: String, summary: String, actor: String) {

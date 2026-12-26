@@ -134,7 +134,7 @@ object FinanceCalculator {
 
         val approvedGrocerySpend = evApproved.filter { it.category == "GROCERY_BILL" }.sumOf { it.amount }
         val approvedPettyCashSpend = evApproved.filter { it.category == "PETTY_CASH_SPEND" }.sumOf { it.amount }
-        val approvedOtherExpense = evApproved.filter { it.category == "OTHER_EXPENSE" }.sumOf { it.amount }
+        val approvedOtherExpense = evApproved.filter { it.category == "OTHER_EXPENSE" || it.category == "MAINTENANCE_EXPENSE" }.sumOf { it.amount }
 
         val evStaff = staffRows.filter { it.eventId == evId && it.isPresent }
         val staffTotalWages = evStaff.sumOf { (it.dailyWage + it.overtimeAmount).coerceAtLeast(0L) }
@@ -146,7 +146,7 @@ object FinanceCalculator {
         val netProfitLoss = grandClientReceivable - totalOperatingCost
         val marginPct = if (grandClientReceivable <= 0L) 0f else (netProfitLoss.toFloat() / grandClientReceivable.toFloat()) * 100f
 
-        val pendingPettyCount = evLedger.count { it.category == "PETTY_CASH_SPEND" && it.approvalStatus == "PENDING_APPROVAL" }
+        val pendingPettyCount = evLedger.count { (it.category == "PETTY_CASH_SPEND" || it.category == "MAINTENANCE_EXPENSE") && it.approvalStatus == "PENDING_APPROVAL" }
 
         return EventFinanceSnapshot(
             eventId = evId,
@@ -308,11 +308,14 @@ object FinanceCalculator {
         val totalCollected = snapshots.sumOf { it.clientCollected }
         val totalClientDues = (totalReceivable - totalCollected).coerceAtLeast(0L)
         val totalVendorPayables = snapshots.sumOf { it.totalVendorPayableDue }
-        val totalOperatingCost = snapshots.sumOf { it.totalOperatingCost }
+        val overheadExpense = ledgerEntries
+            .filter { it.eventId == "GLOBAL_OVERHEAD" && it.approvalStatus == "APPROVED" && it.direction == "EXPENSE" }
+            .sumOf { it.amount }
+        val totalOperatingCost = snapshots.sumOf { it.totalOperatingCost } + overheadExpense
         val netProfitLoss = totalReceivable - totalOperatingCost
         val marginPct = if (totalReceivable <= 0L) 0f else (netProfitLoss.toFloat() / totalReceivable.toFloat()) * 100f
         val collectionRatio = if (totalReceivable <= 0L) 0f else (totalCollected.toFloat() / totalReceivable.toFloat()).coerceIn(0f, 1f)
-        val pendingApprovals = ledgerEntries.count { it.category == "PETTY_CASH_SPEND" && it.approvalStatus == "PENDING_APPROVAL" }
+        val pendingApprovals = ledgerEntries.count { (it.category == "PETTY_CASH_SPEND" || it.category == "MAINTENANCE_EXPENSE") && it.approvalStatus == "PENDING_APPROVAL" }
 
         return SeasonFinanceSummary(
             totalReceivable = totalReceivable,

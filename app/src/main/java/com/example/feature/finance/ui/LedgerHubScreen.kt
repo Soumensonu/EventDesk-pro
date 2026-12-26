@@ -16,8 +16,10 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AccountBalanceWallet
+import androidx.compose.material.icons.rounded.Assessment
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Payments
+import androidx.compose.material.icons.rounded.People
 import androidx.compose.material.icons.rounded.ReceiptLong
 import androidx.compose.material.icons.rounded.Sync
 import androidx.compose.material3.Icon
@@ -82,6 +84,8 @@ fun LedgerHubScreen(
     onRejectLegacyPettyCash: (String) -> Unit = {},
     onSyncLogisticsEvent: (String) -> Unit,
     onOpenEvent: (String) -> Unit,
+    onOpenReportsCenter: (() -> Unit)? = null,
+    onOpenClients: (() -> Unit)? = null,
     onToast: (String) -> Unit
 ) {
     val tokens = EventDeskTokens.current
@@ -131,6 +135,33 @@ fun LedgerHubScreen(
                 Icon(Icons.Rounded.Add, contentDescription = null, tint = tokens.goldText, modifier = Modifier.size(18.dp))
                 Spacer(Modifier.width(6.dp))
                 Text("+ Record Payment", color = tokens.goldText, fontWeight = FontWeight.Bold)
+            }
+            if (onOpenReportsCenter != null || onOpenClients != null) {
+                Spacer(Modifier.height(8.dp))
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    if (onOpenReportsCenter != null) {
+                        OutlinedButton(
+                            onClick = onOpenReportsCenter,
+                            border = BorderStroke(1.dp, tokens.glassBorder),
+                            modifier = Modifier.weight(1f).testTag("ledger_open_reports_button")
+                        ) {
+                            Icon(Icons.Rounded.Assessment, contentDescription = null, tint = tokens.goldText, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text("Reports Center", color = tokens.goldText, fontWeight = FontWeight.SemiBold, maxLines = 1)
+                        }
+                    }
+                    if (onOpenClients != null) {
+                        OutlinedButton(
+                            onClick = onOpenClients,
+                            border = BorderStroke(1.dp, tokens.glassBorder),
+                            modifier = Modifier.weight(1f).testTag("ledger_open_clients_button")
+                        ) {
+                            Icon(Icons.Rounded.People, contentDescription = null, tint = StatusEmerald, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text("Clients CRM", color = StatusEmerald, fontWeight = FontWeight.SemiBold, maxLines = 1)
+                        }
+                    }
+                }
             }
         }
 

@@ -107,3 +107,84 @@ interface ChallanDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsertItems(entities: List<ChallanItemEntity>)
 }
+
+@Dao
+interface StockTransactionDao {
+    @Query("SELECT * FROM stock_transactions WHERE isDeleted = 0 ORDER BY timestamp DESC")
+    fun observeAll(): Flow<List<StockTransactionEntity>>
+
+    @Query("SELECT * FROM stock_transactions WHERE inventoryItemId = :itemId AND isDeleted = 0 ORDER BY timestamp DESC")
+    fun observeForItem(itemId: String): Flow<List<StockTransactionEntity>>
+
+    @Query("SELECT COUNT(*) FROM stock_transactions WHERE note LIKE :marker AND isDeleted = 0")
+    suspend fun countByMarker(marker: String): Int
+
+    @Insert(onConflict = OnConflictStrategy.ABORT)
+    suspend fun insert(entity: StockTransactionEntity)
+}
+
+@Dao
+interface VendorCatalogDao {
+    @Query("SELECT * FROM vendor_catalog_items WHERE isDeleted = 0 ORDER BY itemName ASC")
+    fun observeAll(): Flow<List<VendorCatalogItemEntity>>
+
+    @Query("SELECT * FROM vendor_catalog_items WHERE vendorId = :vendorId AND isDeleted = 0 ORDER BY itemName ASC")
+    fun observeForVendor(vendorId: String): Flow<List<VendorCatalogItemEntity>>
+
+    @Query("SELECT * FROM vendor_catalog_items WHERE id = :id LIMIT 1")
+    suspend fun getById(id: String): VendorCatalogItemEntity?
+
+    @Query("SELECT * FROM vendor_catalog_items WHERE vendorId = :vendorId AND LOWER(itemName) = LOWER(:itemName) AND isDeleted = 0 LIMIT 1")
+    suspend fun findByVendorAndItem(vendorId: String, itemName: String): VendorCatalogItemEntity?
+
+    @Query("SELECT COUNT(*) FROM vendor_catalog_items")
+    suspend fun countAll(): Int
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsert(entity: VendorCatalogItemEntity)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertAll(entities: List<VendorCatalogItemEntity>)
+
+    @Query("UPDATE vendor_catalog_items SET isDeleted = 1, updatedAt = :now, syncStatus = 'PENDING' WHERE id = :id")
+    suspend fun softDelete(id: String, now: Long)
+}
+
+@Dao
+interface VendorPriceHistoryDao {
+    @Query("SELECT * FROM vendor_price_history WHERE isDeleted = 0 ORDER BY effectiveDate DESC")
+    fun observeAll(): Flow<List<VendorPriceHistoryEntity>>
+
+    @Query("SELECT * FROM vendor_price_history WHERE vendorId = :vendorId AND isDeleted = 0 ORDER BY effectiveDate DESC")
+    fun observeForVendor(vendorId: String): Flow<List<VendorPriceHistoryEntity>>
+
+    @Query("SELECT COUNT(*) FROM vendor_price_history")
+    suspend fun countAll(): Int
+
+    @Insert(onConflict = OnConflictStrategy.ABORT)
+    suspend fun insert(entity: VendorPriceHistoryEntity)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertAll(entities: List<VendorPriceHistoryEntity>)
+}
+
+@Dao
+interface VendorIncidentDao {
+    @Query("SELECT * FROM vendor_incidents WHERE isDeleted = 0 ORDER BY incidentDate DESC")
+    fun observeAll(): Flow<List<VendorIncidentEntity>>
+
+    @Query("SELECT * FROM vendor_incidents WHERE vendorId = :vendorId AND isDeleted = 0 ORDER BY incidentDate DESC")
+    suspend fun getForVendor(vendorId: String): List<VendorIncidentEntity>
+
+    @Query("SELECT COUNT(*) FROM vendor_incidents")
+    suspend fun countAll(): Int
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsert(entity: VendorIncidentEntity)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertAll(entities: List<VendorIncidentEntity>)
+
+    @Query("UPDATE vendor_incidents SET isDeleted = 1, updatedAt = :now, syncStatus = 'PENDING' WHERE id = :id")
+    suspend fun softDelete(id: String, now: Long)
+}

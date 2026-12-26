@@ -10,7 +10,11 @@ import com.example.feature.stock.domain.AllocationStatus
 import com.example.feature.stock.domain.AvailabilityEngine
 import com.example.feature.stock.domain.ChallanStatus
 import com.example.feature.stock.domain.ChallanType
+import com.example.feature.stock.domain.IncidentSeverity
 import com.example.feature.stock.domain.SettlementStatus
+import com.example.feature.stock.domain.StockTransactionType
+import com.example.feature.stock.domain.StockType
+import kotlin.math.roundToInt
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import java.util.UUID
@@ -21,6 +25,10 @@ class StockRepository(context: Context) {
     private val vendorDao = db.vendorDao()
     private val allocDao = db.eventStockAllocationDao()
     private val challanDao = db.challanDao()
+    private val txDao = db.stockTransactionDao()
+    private val vendorCatalogDao = db.vendorCatalogDao()
+    private val priceHistoryDao = db.vendorPriceHistoryDao()
+    private val incidentDao = db.vendorIncidentDao()
     private val outboxDao = db.syncOutboxDao()
     private val auditDao = db.auditLogDao()
 
@@ -29,11 +37,22 @@ class StockRepository(context: Context) {
     val allocations: Flow<List<EventStockAllocationEntity>> = allocDao.observeAll()
     val challans: Flow<List<ChallanEntity>> = challanDao.observeAllChallans()
     val challanItems: Flow<List<ChallanItemEntity>> = challanDao.observeAllChallanItems()
+    val stockTransactions: Flow<List<StockTransactionEntity>> = txDao.observeAll()
+    val vendorCatalog: Flow<List<VendorCatalogItemEntity>> = vendorCatalogDao.observeAll()
+    val vendorPriceHistory: Flow<List<VendorPriceHistoryEntity>> = priceHistoryDao.observeAll()
+    val vendorIncidents: Flow<List<VendorIncidentEntity>> = incidentDao.observeAll()
 
     suspend fun ensureSeeded() {
         val now = System.currentTimeMillis()
         if (inventoryDao.countAll() == 0) {
             inventoryDao.upsertAll(StockSeedData.starterInventory(now))
+        } else {
+            // Ensure one-time consumables appear for upgraded v7 -> v8 installs without duplicating
+            val existingIds = inventoryDao.observeAll().first().map { it.id }.toSet()
+            val consumables = StockSeedData.starterInventory(now).filter {
+                it.stockType == StockType.ONE_TIME_CONSUMABLE.name && it.id !in existingIds
+            }
+            if (consumables.isNotEmpty()) inventoryDao.upsertAll(consumables)
         }
         if (vendorDao.countAll() == 0) {
             vendorDao.upsertAll(StockSeedData.starterVendors(now))
@@ -45,6 +64,15 @@ class StockRepository(context: Context) {
             val (ch, items) = StockSeedData.starterChallans(now)
             challanDao.upsertChallans(ch)
             challanDao.upsertItems(items)
+        }
+        if (vendorCatalogDao.countAll() == 0) {
+            vendorCatalogDao.upsertAll(StockSeedData.starterVendorCatalog(now))
+        }
+        if (priceHistoryDao.countAll() == 0) {
+            priceHistoryDao.upsertAll(StockSeedData.starterPriceHistory(now))
+        }
+        if (incidentDao.countAll() == 0) {
+            incidentDao.upsertAll(StockSeedData.starterIncidents(now))
         }
     }
 
@@ -98,6 +126,328 @@ class StockRepository(context: Context) {
                 returnDeadline = returnDeadlineMs
             ),
             actor
+        )
+        // Auto-record vendor price history when rate is set or changed on an event allocation
+        if (agreedRate > 0L) {
+            upsertVendorRate(
+                vendorId = vendorId,
+                itemName = existing.itemName,
+                unit = inventoryDao.getById(existing.inventoryItemId)?.unit ?: "pcs",
+                newRate = agreedRate.toDouble(),
+                source = "EVENT_CHALLAN",
+                eventId = existing.eventId,
+                note = "Rate used on event allocation",
+                actor = actor
+            )
+        }
+    }
+
+    // ---- GROUP 7: STOCK IN (PURCHASE) & PHYSICAL AUDIT ----
+
+    suspend fun recordStockInPurchase(
+        inventoryItemId: String,
+        addedQty: Int,
+        unitPrice: Double,
+        supplierName: String,
+        note: String,
+        actor: String
+    ) {
+        if (addedQty <= 0) return
+        val now = System.currentTimeMillis()
+        val item = inventoryDao.getById(inventoryItemId) ?: return
+        val newTotal = item.totalOwnQty + addedQty
+        val updatedCost = if (unitPrice > 0.0) unitPrice else item.purchaseCostPrice
+        inventoryDao.upsert(
+            item.copy(
+                totalOwnQty = newTotal,
+                purchaseCostPrice = updatedCost,
+                updatedAt = now,
+                updatedBy = actor,
+                syncStatus = SyncStatus.PENDING.name
+            )
+        )
+        val txId = "stx_${UUID.randomUUID().toString().take(8)}"
+        txDao.insert(
+            StockTransactionEntity(
+                id = txId,
+                workspaceId = SeedData.OWNER_WORKSPACE_ID,
+                ownerBusinessId = SeedData.OWNER_BUSINESS_ID,
+                updatedAt = now,
+                updatedBy = actor,
+                syncStatus = SyncStatus.PENDING.name,
+                isDeleted = false,
+                inventoryItemId = inventoryItemId,
+                transactionType = StockTransactionType.PURCHASE_IN.name,
+                quantityDelta = addedQty,
+                unitPrice = updatedCost,
+                supplierName = supplierName.trim(),
+                eventId = null,
+                note = note.trim().ifBlank { "Stock purchased" },
+                timestamp = now
+            )
+        )
+        enqueueAndAudit("STOCK_TRANSACTION", txId, "PURCHASE_IN", "${item.itemName} +$addedQty ${item.unit}", actor)
+    }
+
+    suspend fun recordPhysicalAudit(
+        inventoryItemId: String,
+        actualQty: Int,
+        note: String,
+        actor: String
+    ): Int {
+        val now = System.currentTimeMillis()
+        val item = inventoryDao.getById(inventoryItemId) ?: return 0
+        val safeActual = actualQty.coerceAtLeast(0)
+        val variance = safeActual - item.totalOwnQty
+        inventoryDao.upsert(
+            item.copy(
+                totalOwnQty = safeActual,
+                lastAuditDate = now,
+                updatedAt = now,
+                updatedBy = actor,
+                syncStatus = SyncStatus.PENDING.name
+            )
+        )
+        if (variance != 0) {
+            val txType = if (variance > 0) {
+                StockTransactionType.AUDIT_ADJUSTMENT_FOUND.name
+            } else {
+                StockTransactionType.AUDIT_ADJUSTMENT_LOST.name
+            }
+            val txId = "stx_${UUID.randomUUID().toString().take(8)}"
+            txDao.insert(
+                StockTransactionEntity(
+                    id = txId,
+                    workspaceId = SeedData.OWNER_WORKSPACE_ID,
+                    ownerBusinessId = SeedData.OWNER_BUSINESS_ID,
+                    updatedAt = now,
+                    updatedBy = actor,
+                    syncStatus = SyncStatus.PENDING.name,
+                    isDeleted = false,
+                    inventoryItemId = inventoryItemId,
+                    transactionType = txType,
+                    quantityDelta = variance,
+                    unitPrice = item.purchaseCostPrice,
+                    supplierName = "Physical Audit",
+                    eventId = null,
+                    note = note.trim().ifBlank { "Counted $safeActual (was ${item.totalOwnQty})" },
+                    timestamp = now
+                )
+            )
+            enqueueAndAudit("STOCK_TRANSACTION", txId, "AUDIT", "${item.itemName}: variance $variance", actor)
+        } else {
+            enqueueAndAudit("INVENTORY_MASTER", item.id, "AUDIT_OK", "${item.itemName}: matched $safeActual", actor)
+        }
+        return variance
+    }
+
+    suspend fun logConsumableOut(
+        inventoryItemId: String,
+        qtyOut: Int,
+        eventId: String?,
+        note: String,
+        actor: String
+    ) {
+        if (qtyOut <= 0) return
+        val now = System.currentTimeMillis()
+        val item = inventoryDao.getById(inventoryItemId) ?: return
+        val newQty = (item.totalOwnQty - qtyOut).coerceAtLeast(0)
+        val revenue = qtyOut * item.clientSellingRate
+        inventoryDao.upsert(
+            item.copy(
+                totalOwnQty = newQty,
+                totalEventsUsed = item.totalEventsUsed + 1,
+                cumulativeDispatchedQty = item.cumulativeDispatchedQty + qtyOut,
+                totalRevenueEarned = item.totalRevenueEarned + revenue,
+                updatedAt = now,
+                updatedBy = actor,
+                syncStatus = SyncStatus.PENDING.name
+            )
+        )
+        val txId = "stx_${UUID.randomUUID().toString().take(8)}"
+        txDao.insert(
+            StockTransactionEntity(
+                id = txId,
+                workspaceId = SeedData.OWNER_WORKSPACE_ID,
+                ownerBusinessId = SeedData.OWNER_BUSINESS_ID,
+                updatedAt = now,
+                updatedBy = actor,
+                syncStatus = SyncStatus.PENDING.name,
+                isDeleted = false,
+                inventoryItemId = inventoryItemId,
+                transactionType = StockTransactionType.CONSUMABLE_OUT.name,
+                quantityDelta = -qtyOut,
+                unitPrice = item.clientSellingRate,
+                supplierName = "",
+                eventId = eventId,
+                note = note.trim().ifBlank { "Issued for event" },
+                timestamp = now
+            )
+        )
+        enqueueAndAudit("STOCK_TRANSACTION", txId, "CONSUMABLE_OUT", "${item.itemName} -$qtyOut ${item.unit}", actor)
+    }
+
+    // ---- GROUP 7: VENDOR CRM, RATE CHART, PRICE HISTORY & INCIDENTS ----
+
+    suspend fun upsertVendorRate(
+        vendorId: String,
+        itemName: String,
+        unit: String,
+        newRate: Double,
+        source: String = "MANUAL_UPDATE",
+        eventId: String? = null,
+        note: String = "",
+        actor: String,
+        existingCatalogId: String? = null
+    ) {
+        val now = System.currentTimeMillis()
+        val cleanName = itemName.trim()
+        if (cleanName.isBlank()) return
+
+        val existing = existingCatalogId?.let { vendorCatalogDao.getById(it) }
+            ?: vendorCatalogDao.findByVendorAndItem(vendorId, cleanName)
+
+        if (existing == null) {
+            val catId = "vc_${UUID.randomUUID().toString().take(8)}"
+            vendorCatalogDao.upsert(
+                VendorCatalogItemEntity(
+                    id = catId,
+                    workspaceId = SeedData.OWNER_WORKSPACE_ID,
+                    ownerBusinessId = SeedData.OWNER_BUSINESS_ID,
+                    updatedAt = now,
+                    updatedBy = actor,
+                    syncStatus = SyncStatus.PENDING.name,
+                    isDeleted = false,
+                    vendorId = vendorId,
+                    itemName = cleanName,
+                    unit = unit.trim().ifBlank { "pcs" },
+                    currentRate = newRate,
+                    currentRateDate = now,
+                    previousRate = null,
+                    previousRateDate = null,
+                    notes = note.trim()
+                )
+            )
+            priceHistoryDao.insert(
+                VendorPriceHistoryEntity(
+                    id = "vph_${UUID.randomUUID().toString().take(8)}",
+                    workspaceId = SeedData.OWNER_WORKSPACE_ID,
+                    ownerBusinessId = SeedData.OWNER_BUSINESS_ID,
+                    updatedAt = now,
+                    updatedBy = actor,
+                    syncStatus = SyncStatus.PENDING.name,
+                    isDeleted = false,
+                    vendorId = vendorId,
+                    catalogItemId = catId,
+                    itemName = cleanName,
+                    rate = newRate,
+                    effectiveDate = now,
+                    eventId = eventId,
+                    source = source,
+                    note = note.trim().ifBlank { "Initial rate added" }
+                )
+            )
+            enqueueAndAudit("VENDOR_RATE", catId, "CREATE", "$cleanName @ ₹$newRate", actor)
+        } else {
+            val rateChanged = kotlin.math.abs(existing.currentRate - newRate) > 0.001
+            vendorCatalogDao.upsert(
+                existing.copy(
+                    itemName = cleanName,
+                    unit = unit.trim().ifBlank { existing.unit },
+                    previousRate = if (rateChanged) existing.currentRate else existing.previousRate,
+                    previousRateDate = if (rateChanged) existing.currentRateDate else existing.previousRateDate,
+                    currentRate = newRate,
+                    currentRateDate = if (rateChanged) now else existing.currentRateDate,
+                    notes = note.trim().ifBlank { existing.notes },
+                    updatedAt = now,
+                    updatedBy = actor,
+                    syncStatus = SyncStatus.PENDING.name
+                )
+            )
+            if (rateChanged) {
+                priceHistoryDao.insert(
+                    VendorPriceHistoryEntity(
+                        id = "vph_${UUID.randomUUID().toString().take(8)}",
+                        workspaceId = SeedData.OWNER_WORKSPACE_ID,
+                        ownerBusinessId = SeedData.OWNER_BUSINESS_ID,
+                        updatedAt = now,
+                        updatedBy = actor,
+                        syncStatus = SyncStatus.PENDING.name,
+                        isDeleted = false,
+                        vendorId = vendorId,
+                        catalogItemId = existing.id,
+                        itemName = cleanName,
+                        rate = newRate,
+                        effectiveDate = now,
+                        eventId = eventId,
+                        source = source,
+                        note = note.trim().ifBlank { "Updated from ₹${existing.currentRate.toLong()}" }
+                    )
+                )
+                enqueueAndAudit("VENDOR_RATE", existing.id, "UPDATE", "$cleanName: ₹${existing.currentRate.toLong()} -> ₹${newRate.toLong()}", actor)
+            }
+        }
+    }
+
+    suspend fun deleteVendorCatalogItem(id: String, actor: String) {
+        vendorCatalogDao.softDelete(id, System.currentTimeMillis())
+        enqueueAndAudit("VENDOR_RATE", id, "DELETE", "Removed vendor rate item", actor)
+    }
+
+    suspend fun logVendorIncident(
+        vendorId: String,
+        eventId: String?,
+        incidentType: String,
+        severity: String,
+        description: String,
+        photoUri: String?,
+        actor: String
+    ) {
+        val now = System.currentTimeMillis()
+        val id = "vinc_${UUID.randomUUID().toString().take(8)}"
+        incidentDao.upsert(
+            VendorIncidentEntity(
+                id = id,
+                workspaceId = SeedData.OWNER_WORKSPACE_ID,
+                ownerBusinessId = SeedData.OWNER_BUSINESS_ID,
+                updatedAt = now,
+                updatedBy = actor,
+                syncStatus = SyncStatus.PENDING.name,
+                isDeleted = false,
+                vendorId = vendorId,
+                eventId = eventId,
+                incidentType = incidentType,
+                severity = severity,
+                description = description.trim(),
+                photoUri = photoUri,
+                incidentDate = now
+            )
+        )
+        recalculateVendorReliability(vendorId, actor)
+        enqueueAndAudit("VENDOR_INCIDENT", id, "CREATE", "$incidentType ($severity)", actor)
+    }
+
+    suspend fun deleteVendorIncident(id: String, vendorId: String, actor: String) {
+        incidentDao.softDelete(id, System.currentTimeMillis())
+        recalculateVendorReliability(vendorId, actor)
+        enqueueAndAudit("VENDOR_INCIDENT", id, "DELETE", "Removed incident", actor)
+    }
+
+    private suspend fun recalculateVendorReliability(vendorId: String, actor: String) {
+        val vendor = vendorDao.getById(vendorId) ?: return
+        val incidents = incidentDao.getForVendor(vendorId)
+        val penalty = incidents.sumOf { inc ->
+            runCatching { IncidentSeverity.valueOf(inc.severity).penaltyWeight }.getOrDefault(0.3)
+        }
+        val score = ((5.0 - penalty).coerceIn(1.0, 5.0) * 10.0).roundToInt() / 10.0
+        vendorDao.upsert(
+            vendor.copy(
+                reliabilityScore = score,
+                totalFaultsCount = incidents.size,
+                updatedAt = System.currentTimeMillis(),
+                updatedBy = actor,
+                syncStatus = SyncStatus.PENDING.name
+            )
         )
     }
 
@@ -157,6 +507,66 @@ class StockRepository(context: Context) {
                 )
             }
         )
+        // Safe deduplicated usage & ROI counter (counted once per unique dispatched challan)
+        if (type == ChallanType.OWN_DISPATCH || type == ChallanType.VENDOR_IN) {
+            for (ci in items) {
+                val marker = "[CH:$challanId:${ci.inventoryItemId}]"
+                if (txDao.countByMarker("%$marker%") > 0) continue
+                val master = inventoryDao.getById(ci.inventoryItemId) ?: continue
+                val isConsumable = master.stockType == StockType.ONE_TIME_CONSUMABLE.name
+                val earned = if (isConsumable) {
+                    ci.expectedQty * master.clientSellingRate
+                } else {
+                    ci.expectedQty * master.defaultRentalRate.toDouble()
+                }
+                inventoryDao.upsert(
+                    master.copy(
+                        totalOwnQty = if (isConsumable && type == ChallanType.OWN_DISPATCH) {
+                            (master.totalOwnQty - ci.expectedQty).coerceAtLeast(0)
+                        } else master.totalOwnQty,
+                        totalEventsUsed = master.totalEventsUsed + 1,
+                        cumulativeDispatchedQty = master.cumulativeDispatchedQty + ci.expectedQty,
+                        totalRevenueEarned = master.totalRevenueEarned + earned,
+                        updatedAt = now,
+                        updatedBy = actor,
+                        syncStatus = SyncStatus.PENDING.name
+                    )
+                )
+                txDao.insert(
+                    StockTransactionEntity(
+                        id = "stx_${UUID.randomUUID().toString().take(8)}",
+                        workspaceId = SeedData.OWNER_WORKSPACE_ID,
+                        ownerBusinessId = SeedData.OWNER_BUSINESS_ID,
+                        updatedAt = now,
+                        updatedBy = actor,
+                        syncStatus = SyncStatus.PENDING.name,
+                        isDeleted = false,
+                        inventoryItemId = master.id,
+                        transactionType = if (isConsumable) StockTransactionType.CONSUMABLE_OUT.name else StockTransactionType.DISPATCH_COUNT.name,
+                        quantityDelta = if (isConsumable) -ci.expectedQty else 0,
+                        unitPrice = if (isConsumable) master.clientSellingRate else master.defaultRentalRate.toDouble(),
+                        supplierName = vendorName,
+                        eventId = eventId,
+                        note = "$marker $challanNumber dispatched (${ci.expectedQty} ${master.unit})",
+                        timestamp = now
+                    )
+                )
+            }
+            if (vendorId != null) {
+                val vendor = vendorDao.getById(vendorId)
+                if (vendor != null) {
+                    vendorDao.upsert(
+                        vendor.copy(
+                            totalDealsCount = vendor.totalDealsCount + 1,
+                            updatedAt = now,
+                            updatedBy = actor,
+                            syncStatus = SyncStatus.PENDING.name
+                        )
+                    )
+                }
+            }
+        }
+
         enqueueAndAudit("CHALLAN", challanId, "CREATE", "Created $challanNumber (${type.badge})", actor)
         return challan
     }

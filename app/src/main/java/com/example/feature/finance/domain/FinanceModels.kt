@@ -35,6 +35,7 @@ enum class LedgerCategory(val label: String, val defaultDirection: LedgerDirecti
     PETTY_CASH_SPEND("Petty Cash Spend", LedgerDirection.EXPENSE, PartyType.PETTY_CASH),
     DAMAGE_RECOVERY("Damage Recovery", LedgerDirection.INCOME, PartyType.CLIENT),
     VENDOR_PENALTY("Vendor Penalty", LedgerDirection.INCOME, PartyType.VENDOR),
+    MAINTENANCE_EXPENSE("Maintenance & Service", LedgerDirection.EXPENSE, PartyType.MISC),
     OTHER_EXPENSE("Other Expense", LedgerDirection.EXPENSE, PartyType.MISC)
 }
 

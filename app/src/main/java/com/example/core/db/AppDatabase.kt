@@ -32,8 +32,18 @@ import com.example.core.database.stock.EventStockAllocationDao
 import com.example.core.database.stock.EventStockAllocationEntity
 import com.example.core.database.stock.InventoryMasterDao
 import com.example.core.database.stock.InventoryMasterEntity
+import com.example.core.database.stock.StockTransactionDao
+import com.example.core.database.stock.StockTransactionEntity
+import com.example.core.database.stock.VendorCatalogDao
+import com.example.core.database.stock.VendorCatalogItemEntity
 import com.example.core.database.stock.VendorDao
 import com.example.core.database.stock.VendorEntity
+import com.example.core.database.stock.VendorIncidentDao
+import com.example.core.database.stock.VendorIncidentEntity
+import com.example.core.database.stock.VendorPriceHistoryDao
+import com.example.core.database.stock.VendorPriceHistoryEntity
+import com.example.core.database.catering.RecipeRegionDao
+import com.example.core.database.catering.RecipeRegionEntity
 import com.example.core.database.logistics.EventChecklistDao
 import com.example.core.database.logistics.EventChecklistEntity
 import com.example.core.database.logistics.FinanceSyncRecordDao
@@ -62,6 +72,12 @@ import com.example.core.database.finance.StaffAttendanceDao
 import com.example.core.database.finance.StaffAttendanceEntity
 import com.example.core.sync.MediaUploadQueueDao
 import com.example.core.sync.MediaUploadQueueEntity
+import com.example.core.database.ops.ClientProfileDao
+import com.example.core.database.ops.ClientProfileEntity
+import com.example.core.database.ops.MaintenanceDao
+import com.example.core.database.ops.MaintenanceRecordEntity
+import com.example.core.database.ops.VehicleComplianceDao
+import com.example.core.database.ops.VehicleComplianceEntity
 
 @Database(
     entities = [
@@ -107,9 +123,19 @@ import com.example.core.sync.MediaUploadQueueEntity
         PettyCashWalletEntity::class,
         StaffAttendanceEntity::class,
         // Group 6 Sync Media Queue
-        MediaUploadQueueEntity::class
+        MediaUploadQueueEntity::class,
+        // Group 7 Dual Stock, Vendor CRM & Editable Recipe Regions
+        StockTransactionEntity::class,
+        VendorCatalogItemEntity::class,
+        VendorPriceHistoryEntity::class,
+        VendorIncidentEntity::class,
+        RecipeRegionEntity::class,
+        // Group 8 Maintenance, Vehicle Compliance & Client CRM
+        MaintenanceRecordEntity::class,
+        VehicleComplianceEntity::class,
+        ClientProfileEntity::class
     ],
-    version = 7,
+    version = 9,
     exportSchema = false
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -154,6 +180,18 @@ abstract class AppDatabase : RoomDatabase() {
     abstract fun pettyCashWalletDao(): PettyCashWalletDao
     abstract fun staffAttendanceDao(): StaffAttendanceDao
     abstract fun mediaUploadQueueDao(): MediaUploadQueueDao
+
+    // Group 7 DAOs
+    abstract fun stockTransactionDao(): StockTransactionDao
+    abstract fun vendorCatalogDao(): VendorCatalogDao
+    abstract fun vendorPriceHistoryDao(): VendorPriceHistoryDao
+    abstract fun vendorIncidentDao(): VendorIncidentDao
+    abstract fun recipeRegionDao(): RecipeRegionDao
+
+    // Group 8 DAOs
+    abstract fun maintenanceDao(): MaintenanceDao
+    abstract fun vehicleComplianceDao(): VehicleComplianceDao
+    abstract fun clientProfileDao(): ClientProfileDao
 
     companion object {
         @Volatile
@@ -878,6 +916,211 @@ abstract class AppDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_7_8 = object : Migration(7, 8) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                // Extend inventory_master cleanly with defaults
+                db.execSQL("ALTER TABLE inventory_master ADD COLUMN stockType TEXT NOT NULL DEFAULT 'RETURNABLE_ASSET'")
+                db.execSQL("ALTER TABLE inventory_master ADD COLUMN purchaseCostPrice REAL NOT NULL DEFAULT 0.0")
+                db.execSQL("ALTER TABLE inventory_master ADD COLUMN clientSellingRate REAL NOT NULL DEFAULT 0.0")
+                db.execSQL("ALTER TABLE inventory_master ADD COLUMN lowStockThreshold INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE inventory_master ADD COLUMN trackingMode TEXT NOT NULL DEFAULT 'BULK_QUANTITY'")
+                db.execSQL("ALTER TABLE inventory_master ADD COLUMN totalEventsUsed INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE inventory_master ADD COLUMN cumulativeDispatchedQty INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE inventory_master ADD COLUMN estimatedLifeEvents INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE inventory_master ADD COLUMN totalRevenueEarned REAL NOT NULL DEFAULT 0.0")
+                db.execSQL("ALTER TABLE inventory_master ADD COLUMN lastAuditDate INTEGER")
+
+                // Extend vendors cleanly with CRM fields
+                db.execSQL("ALTER TABLE vendors ADD COLUMN isBackupVendor INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE vendors ADD COLUMN backupForCategory TEXT")
+                db.execSQL("ALTER TABLE vendors ADD COLUMN reliabilityScore REAL NOT NULL DEFAULT 5.0")
+                db.execSQL("ALTER TABLE vendors ADD COLUMN totalDealsCount INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE vendors ADD COLUMN totalFaultsCount INTEGER NOT NULL DEFAULT 0")
+
+                // New Group 7 tables
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS stock_transactions (
+                        id TEXT NOT NULL PRIMARY KEY,
+                        workspaceId TEXT NOT NULL,
+                        ownerBusinessId TEXT NOT NULL,
+                        updatedAt INTEGER NOT NULL,
+                        updatedBy TEXT NOT NULL,
+                        syncStatus TEXT NOT NULL,
+                        isDeleted INTEGER NOT NULL,
+                        inventoryItemId TEXT NOT NULL,
+                        transactionType TEXT NOT NULL,
+                        quantityDelta INTEGER NOT NULL,
+                        unitPrice REAL NOT NULL,
+                        supplierName TEXT NOT NULL,
+                        eventId TEXT,
+                        note TEXT NOT NULL,
+                        timestamp INTEGER NOT NULL
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS vendor_catalog_items (
+                        id TEXT NOT NULL PRIMARY KEY,
+                        workspaceId TEXT NOT NULL,
+                        ownerBusinessId TEXT NOT NULL,
+                        updatedAt INTEGER NOT NULL,
+                        updatedBy TEXT NOT NULL,
+                        syncStatus TEXT NOT NULL,
+                        isDeleted INTEGER NOT NULL,
+                        vendorId TEXT NOT NULL,
+                        itemName TEXT NOT NULL,
+                        unit TEXT NOT NULL,
+                        currentRate REAL NOT NULL,
+                        currentRateDate INTEGER NOT NULL,
+                        previousRate REAL,
+                        previousRateDate INTEGER,
+                        notes TEXT NOT NULL
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS vendor_price_history (
+                        id TEXT NOT NULL PRIMARY KEY,
+                        workspaceId TEXT NOT NULL,
+                        ownerBusinessId TEXT NOT NULL,
+                        updatedAt INTEGER NOT NULL,
+                        updatedBy TEXT NOT NULL,
+                        syncStatus TEXT NOT NULL,
+                        isDeleted INTEGER NOT NULL,
+                        vendorId TEXT NOT NULL,
+                        catalogItemId TEXT NOT NULL,
+                        itemName TEXT NOT NULL,
+                        rate REAL NOT NULL,
+                        effectiveDate INTEGER NOT NULL,
+                        eventId TEXT,
+                        source TEXT NOT NULL,
+                        note TEXT NOT NULL
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS vendor_incidents (
+                        id TEXT NOT NULL PRIMARY KEY,
+                        workspaceId TEXT NOT NULL,
+                        ownerBusinessId TEXT NOT NULL,
+                        updatedAt INTEGER NOT NULL,
+                        updatedBy TEXT NOT NULL,
+                        syncStatus TEXT NOT NULL,
+                        isDeleted INTEGER NOT NULL,
+                        vendorId TEXT NOT NULL,
+                        eventId TEXT,
+                        incidentType TEXT NOT NULL,
+                        severity TEXT NOT NULL,
+                        description TEXT NOT NULL,
+                        photoUri TEXT,
+                        incidentDate INTEGER NOT NULL
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS recipe_regions (
+                        id TEXT NOT NULL PRIMARY KEY,
+                        workspaceId TEXT NOT NULL,
+                        ownerBusinessId TEXT NOT NULL,
+                        updatedAt INTEGER NOT NULL,
+                        updatedBy TEXT NOT NULL,
+                        syncStatus TEXT NOT NULL,
+                        isDeleted INTEGER NOT NULL,
+                        regionName TEXT NOT NULL,
+                        isDefault INTEGER NOT NULL,
+                        isCustom INTEGER NOT NULL,
+                        sortOrder INTEGER NOT NULL
+                    )
+                    """.trimIndent()
+                )
+            }
+        }
+
+        val MIGRATION_8_9 = object : Migration(8, 9) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS maintenance_records (
+                        id TEXT NOT NULL PRIMARY KEY,
+                        workspaceId TEXT NOT NULL,
+                        ownerBusinessId TEXT NOT NULL,
+                        updatedAt INTEGER NOT NULL,
+                        updatedBy TEXT NOT NULL,
+                        syncStatus TEXT NOT NULL,
+                        isDeleted INTEGER NOT NULL,
+                        inventoryItemId TEXT,
+                        itemName TEXT NOT NULL,
+                        category TEXT NOT NULL,
+                        quantity INTEGER NOT NULL DEFAULT 1,
+                        issueDescription TEXT NOT NULL,
+                        serviceType TEXT NOT NULL,
+                        workshopOrTechName TEXT NOT NULL,
+                        workshopPhone TEXT NOT NULL,
+                        sentDate INTEGER NOT NULL,
+                        expectedReturnDate INTEGER,
+                        completedDate INTEGER,
+                        estimatedCost REAL NOT NULL DEFAULT 0.0,
+                        actualCost REAL NOT NULL DEFAULT 0.0,
+                        billPhotoUri TEXT,
+                        status TEXT NOT NULL DEFAULT 'IN_SERVICE',
+                        notes TEXT NOT NULL DEFAULT ''
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS vehicle_compliance (
+                        id TEXT NOT NULL PRIMARY KEY,
+                        workspaceId TEXT NOT NULL,
+                        ownerBusinessId TEXT NOT NULL,
+                        updatedAt INTEGER NOT NULL,
+                        updatedBy TEXT NOT NULL,
+                        syncStatus TEXT NOT NULL,
+                        isDeleted INTEGER NOT NULL,
+                        vehicleId TEXT,
+                        vehicleNumber TEXT NOT NULL,
+                        vehicleLabel TEXT NOT NULL,
+                        documentType TEXT NOT NULL,
+                        documentNumber TEXT NOT NULL,
+                        expiryDate INTEGER NOT NULL,
+                        reminderDaysBefore INTEGER NOT NULL DEFAULT 15,
+                        renewalCost REAL NOT NULL DEFAULT 0.0,
+                        notes TEXT NOT NULL DEFAULT ''
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS client_profiles (
+                        id TEXT NOT NULL PRIMARY KEY,
+                        workspaceId TEXT NOT NULL,
+                        ownerBusinessId TEXT NOT NULL,
+                        updatedAt INTEGER NOT NULL,
+                        updatedBy TEXT NOT NULL,
+                        syncStatus TEXT NOT NULL,
+                        isDeleted INTEGER NOT NULL,
+                        clientName TEXT NOT NULL,
+                        phone TEXT NOT NULL,
+                        alternatePhone TEXT NOT NULL DEFAULT '',
+                        email TEXT NOT NULL DEFAULT '',
+                        address TEXT NOT NULL DEFAULT '',
+                        preferencesNote TEXT NOT NULL DEFAULT '',
+                        tags TEXT NOT NULL DEFAULT '',
+                        totalEventsCount INTEGER NOT NULL DEFAULT 0,
+                        totalBilledAmount REAL NOT NULL DEFAULT 0.0,
+                        totalPaidAmount REAL NOT NULL DEFAULT 0.0,
+                        lastEventDate INTEGER
+                    )
+                    """.trimIndent()
+                )
+            }
+        }
+
         fun getInstance(context: Context): AppDatabase {
             return INSTANCE ?: synchronized(this) {
                 INSTANCE ?: Room.databaseBuilder(
@@ -885,7 +1128,16 @@ abstract class AppDatabase : RoomDatabase() {
                     AppDatabase::class.java,
                     "eventdesk_pro_local.db"
                 )
-                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7)
+                    .addMigrations(
+                        MIGRATION_1_2,
+                        MIGRATION_2_3,
+                        MIGRATION_3_4,
+                        MIGRATION_4_5,
+                        MIGRATION_5_6,
+                        MIGRATION_6_7,
+                        MIGRATION_7_8,
+                        MIGRATION_8_9
+                    )
                     .fallbackToDestructiveMigration(dropAllTables = true)
                     .build()
                     .also { INSTANCE = it }

@@ -203,3 +203,24 @@ interface CateringRulesDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsert(entity: CateringRulesEntity)
 }
+
+@Dao
+interface RecipeRegionDao {
+    @Query("SELECT * FROM recipe_regions WHERE isDeleted = 0 ORDER BY sortOrder ASC, regionName ASC")
+    fun observeAll(): Flow<List<RecipeRegionEntity>>
+
+    @Query("SELECT COUNT(*) FROM recipe_regions")
+    suspend fun countAll(): Int
+
+    @Query("SELECT * FROM recipe_regions WHERE id = :id LIMIT 1")
+    suspend fun getById(id: String): RecipeRegionEntity?
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsert(entity: RecipeRegionEntity)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertAll(entities: List<RecipeRegionEntity>)
+
+    @Query("UPDATE recipe_regions SET isDeleted = 1, updatedAt = :now, syncStatus = 'PENDING' WHERE id = :id")
+    suspend fun softDelete(id: String, now: Long)
+}

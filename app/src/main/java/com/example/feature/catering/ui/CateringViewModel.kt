@@ -15,6 +15,7 @@ import com.example.core.database.catering.OwnPantryStockEntity
 import com.example.core.database.catering.PlateCountLogEntity
 import com.example.core.database.catering.RecipeIngredientEntity
 import com.example.core.database.catering.RecipeMasterEntity
+import com.example.core.database.catering.RecipeRegionEntity
 import com.example.core.database.catering.SessionDishEntity
 import com.example.core.db.SeedData
 import com.example.core.types.SyncStatus
@@ -39,7 +40,8 @@ data class CateringDataState(
     val plateLogs: List<PlateCountLogEntity> = emptyList(),
     val leftovers: List<LeftoverSettlementEntity> = emptyList(),
     val pantryStock: List<OwnPantryStockEntity> = emptyList(),
-    val rules: CateringRulesEntity = CateringSeedData.defaultRules()
+    val rules: CateringRulesEntity = CateringSeedData.defaultRules(),
+    val regions: List<RecipeRegionEntity> = emptyList()
 ) {
     val recipesById: Map<String, RecipeMasterEntity> get() = recipes.associateBy { it.id }
     val ingredientsByRecipeId: Map<String, List<RecipeIngredientEntity>> get() = ingredients.groupBy { it.recipeId }
@@ -101,8 +103,9 @@ class CateringViewModel(application: Application) : AndroidViewModel(application
     val state: StateFlow<CateringDataState> = combine(
         corePart,
         opsPart,
-        repo.rules
-    ) { c, o, rules ->
+        repo.rules,
+        repo.regions
+    ) { c, o, rules, regions ->
         CateringDataState(
             sessions = c.sessions,
             recipes = c.recipes,
@@ -114,7 +117,8 @@ class CateringViewModel(application: Application) : AndroidViewModel(application
             plateLogs = o.plates,
             leftovers = o.leftovers,
             pantryStock = o.pantry,
-            rules = rules
+            rules = rules,
+            regions = regions
         )
     }.stateIn(
         scope = viewModelScope,
@@ -314,6 +318,20 @@ class CateringViewModel(application: Application) : AndroidViewModel(application
     fun resetDefaultRecipes(actor: String, onDone: () -> Unit) {
         viewModelScope.launch {
             repo.resetDefaultRecipes(actor)
+            onDone()
+        }
+    }
+
+    fun saveRegion(regionName: String, editingId: String?, actor: String, onSaved: (RecipeRegionEntity?) -> Unit = {}) {
+        viewModelScope.launch {
+            val saved = repo.saveRegion(regionName, editingId, actor)
+            onSaved(saved)
+        }
+    }
+
+    fun deleteRegion(regionId: String, actor: String, onDone: () -> Unit = {}) {
+        viewModelScope.launch {
+            repo.deleteRegion(regionId, actor)
             onDone()
         }
     }

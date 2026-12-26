@@ -46,6 +46,11 @@ import com.example.feature.finance.ui.FinanceViewModel
 import com.example.feature.finance.ui.LedgerHubScreen
 import com.example.feature.logistics.ui.LogisticsDataState
 import com.example.feature.logistics.ui.LogisticsViewModel
+import com.example.feature.clients.ClientDirectoryScreen
+import com.example.feature.maintenance.MaintenanceScreen
+import com.example.feature.maintenance.OpsDataState
+import com.example.feature.maintenance.OpsViewModel
+import com.example.feature.reports.ReportsCenterScreen
 import com.example.feature.stock.ui.GodownAndVendorScreen
 import com.example.feature.stock.ui.StockDataState
 import com.example.feature.stock.ui.StockViewModel
@@ -83,12 +88,14 @@ class MainActivity : ComponentActivity() {
             val logisticsViewModel: LogisticsViewModel = viewModel()
             val financeViewModel: FinanceViewModel = viewModel()
             val syncViewModel: SyncHubViewModel = viewModel()
+            val opsViewModel: OpsViewModel = viewModel()
             val state by viewModel.uiState.collectAsStateWithLifecycle()
             val cateringState by cateringViewModel.state.collectAsStateWithLifecycle()
             val stockState by stockViewModel.state.collectAsStateWithLifecycle()
             val logisticsState by logisticsViewModel.state.collectAsStateWithLifecycle()
             val financeState by financeViewModel.state.collectAsStateWithLifecycle()
             val syncState by syncViewModel.state.collectAsStateWithLifecycle()
+            val opsState by opsViewModel.state.collectAsStateWithLifecycle()
             val incomingUri by pendingImportUri
 
             EventDeskTheme(darkTheme = state.prefs.isDarkTheme) {
@@ -99,12 +106,14 @@ class MainActivity : ComponentActivity() {
                     logisticsViewModel = logisticsViewModel,
                     financeViewModel = financeViewModel,
                     syncViewModel = syncViewModel,
+                    opsViewModel = opsViewModel,
                     state = state,
                     cateringState = cateringState,
                     stockState = stockState,
                     logisticsState = logisticsState,
                     financeState = financeState,
                     syncState = syncState,
+                    opsState = opsState,
                     incomingImportUri = incomingUri,
                     onConsumeImportUri = { pendingImportUri.value = null }
                 )
@@ -134,18 +143,25 @@ private fun EventDeskRoot(
     logisticsViewModel: LogisticsViewModel,
     financeViewModel: FinanceViewModel,
     syncViewModel: SyncHubViewModel,
+    opsViewModel: OpsViewModel,
     state: com.example.features.workspace.EventDeskUiState,
     cateringState: CateringDataState,
     stockState: StockDataState,
     logisticsState: LogisticsDataState,
     financeState: FinanceDataState,
     syncState: SyncHubUiState,
+    opsState: OpsDataState,
     incomingImportUri: Uri?,
     onConsumeImportUri: () -> Unit
 ) {
     val tokens = EventDeskTokens.current
     val snackbarHostState = remember { SnackbarHostState() }
     var showSyncHubSheet by remember { mutableStateOf(false) }
+    var selectedVendorProfileId by remember { mutableStateOf<String?>(null) }
+    var showMaintenanceOverlay by remember { mutableStateOf(false) }
+    var maintenanceStartOnExpiry by remember { mutableStateOf(false) }
+    var showClientsOverlay by remember { mutableStateOf(false) }
+    var showReportsOverlay by remember { mutableStateOf(false) }
     val ownGodownEnabled = state.enabledGlobalModules.contains(ModuleId.GODOWN_STOCK)
     val seasonFinance = remember(state.events, financeState, cateringState, stockState, logisticsState) {
         financeState.seasonSummary(state.events, cateringState, stockState, logisticsState)
@@ -158,10 +174,15 @@ private fun EventDeskRoot(
     val liveUrgentActions = remember(
         stockState.inventory,
         stockState.allocations,
+        opsState.vehicleCompliance,
         totalPendingPettyCash,
         ownGodownEnabled
     ) {
         buildList {
+            val vehicleExpiry = opsState.complianceAlertCount()
+            if (vehicleExpiry > 0) {
+                add(UrgentActionItem("vehicle_expiry", "Vehicle Expiry", vehicleExpiry, "CRIMSON"))
+            }
             val deadlines = stockState.deadlinesAlertCount()
             if (deadlines > 0) {
                 add(UrgentActionItem("return_due", "Return Deadline", deadlines, "AMBER"))
@@ -243,6 +264,11 @@ private fun EventDeskRoot(
                                                 activeActorCode = state.activeWorkspaceCode,
                                                 privacyMasked = true,
                                                 onOpenModuleStudio = viewModel::openModuleStudio,
+                                                onOpenVendorProfile = { selectedVendorProfileId = it },
+                                                onOpenMaintenance = {
+                                                    maintenanceStartOnExpiry = false
+                                                    showMaintenanceOverlay = true
+                                                },
                                                 onToast = viewModel::showToast
                                             )
                                             BottomNavDestination.EVENTS -> {
@@ -294,6 +320,10 @@ private fun EventDeskRoot(
                                                 onToggleOwnerFieldMode = viewModel::toggleOwnerFieldMode,
                                                 onUrgentActionClick = { actionId ->
                                                     when (actionId) {
+                                                        "vehicle_expiry" -> {
+                                                            maintenanceStartOnExpiry = true
+                                                            showMaintenanceOverlay = true
+                                                        }
                                                         "petty_approvals" -> viewModel.selectBottomTab(BottomNavDestination.LEDGER)
                                                         "stock_clash", "return_due" -> viewModel.selectBottomTab(BottomNavDestination.STOCK)
                                                         else -> viewModel.selectBottomTab(BottomNavDestination.STOCK)
@@ -320,6 +350,11 @@ private fun EventDeskRoot(
                                                 activeActorCode = state.activeWorkspaceCode,
                                                 privacyMasked = state.prefs.privacyMasked,
                                                 onOpenModuleStudio = viewModel::openModuleStudio,
+                                                onOpenVendorProfile = { selectedVendorProfileId = it },
+                                                onOpenMaintenance = {
+                                                    maintenanceStartOnExpiry = false
+                                                    showMaintenanceOverlay = true
+                                                },
                                                 onToast = viewModel::showToast
                                             )
                                             BottomNavDestination.LEDGER -> LedgerHubScreen(
@@ -337,6 +372,8 @@ private fun EventDeskRoot(
                                                     }
                                                 },
                                                 onOpenEvent = viewModel::openEventWorkspace,
+                                                onOpenReportsCenter = { showReportsOverlay = true },
+                                                onOpenClients = { showClientsOverlay = true },
                                                 onToast = viewModel::showToast
                                             )
                                         }
@@ -438,7 +475,13 @@ private fun EventDeskRoot(
                             onAddLibraryItem = viewModel::addMasterLibraryItem,
                             onResetLibrary = viewModel::resetMasterLibrary,
                             onAddTeamMember = viewModel::addTeamMember,
-                            onOpenSyncHub = { showSyncHubSheet = true }
+                            onOpenSyncHub = { showSyncHubSheet = true },
+                            onOpenMaintenance = {
+                                maintenanceStartOnExpiry = false
+                                showMaintenanceOverlay = true
+                            },
+                            onOpenClients = { showClientsOverlay = true },
+                            onOpenReportsCenter = { showReportsOverlay = true }
                         )
                     }
 
@@ -460,6 +503,16 @@ private fun EventDeskRoot(
                             onResetDefaults = {
                                 cateringViewModel.resetDefaultRecipes(state.activeWorkspaceCode) {
                                     viewModel.showToast("Reset default Pan-India recipes")
+                                }
+                            },
+                            onSaveRegion = { regionName, editingId ->
+                                cateringViewModel.saveRegion(regionName, editingId, state.activeWorkspaceCode) {
+                                    viewModel.showToast("Saved region: $regionName")
+                                }
+                            },
+                            onDeleteRegion = { regionId ->
+                                cateringViewModel.deleteRegion(regionId, state.activeWorkspaceCode) {
+                                    viewModel.showToast("Deleted custom region")
                                 }
                             },
                             onBack = viewModel::closeRecipeStudio
@@ -529,6 +582,68 @@ private fun EventDeskRoot(
                         )
                     },
                     onDismiss = syncViewModel::dismissImportPreview
+                )
+            }
+
+            selectedVendorProfileId?.let { vendorId ->
+                com.example.feature.vendor.VendorProfileScreen(
+                    vendorId = vendorId,
+                    stockState = stockState,
+                    stockViewModel = stockViewModel,
+                    allEvents = state.events,
+                    ledgerEntries = financeState.ledgerEntries,
+                    isOwner = state.isOwner,
+                    privacyMasked = state.prefs.privacyMasked || !state.isOwner,
+                    activeActorCode = state.activeWorkspaceCode,
+                    onToast = viewModel::showToast,
+                    onBack = { selectedVendorProfileId = null }
+                )
+            }
+
+            if (showMaintenanceOverlay) {
+                MaintenanceScreen(
+                    opsState = opsState,
+                    opsViewModel = opsViewModel,
+                    inventoryItems = stockState.inventory,
+                    isOwner = state.isOwner,
+                    privacyMasked = state.prefs.privacyMasked || !state.isOwner,
+                    activeActorCode = state.activeWorkspaceCode,
+                    initialTabIsExpiry = maintenanceStartOnExpiry,
+                    onToast = viewModel::showToast,
+                    onBack = { showMaintenanceOverlay = false }
+                )
+            }
+
+            if (showClientsOverlay) {
+                ClientDirectoryScreen(
+                    opsState = opsState,
+                    opsViewModel = opsViewModel,
+                    allEvents = state.events,
+                    seasonFinance = seasonFinance,
+                    isOwner = state.isOwner,
+                    privacyMasked = state.prefs.privacyMasked || !state.isOwner,
+                    activeActorCode = state.activeWorkspaceCode,
+                    onOpenEvent = { evId ->
+                        showClientsOverlay = false
+                        viewModel.openEventWorkspace(evId)
+                    },
+                    onToast = viewModel::showToast,
+                    onBack = { showClientsOverlay = false }
+                )
+            }
+
+            if (showReportsOverlay) {
+                ReportsCenterScreen(
+                    allEvents = state.events,
+                    seasonFinance = seasonFinance,
+                    financeState = financeState,
+                    stockState = stockState,
+                    opsState = opsState,
+                    isOwner = state.isOwner,
+                    privacyMasked = state.prefs.privacyMasked || !state.isOwner,
+                    shareLanguage = state.prefs.shareLanguage,
+                    onToast = viewModel::showToast,
+                    onBack = { showReportsOverlay = false }
                 )
             }
 

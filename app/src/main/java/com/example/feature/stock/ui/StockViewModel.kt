@@ -8,7 +8,11 @@ import com.example.core.database.stock.ChallanItemEntity
 import com.example.core.database.stock.EventStockAllocationEntity
 import com.example.core.database.stock.InventoryMasterEntity
 import com.example.core.database.stock.StockRepository
+import com.example.core.database.stock.StockTransactionEntity
+import com.example.core.database.stock.VendorCatalogItemEntity
 import com.example.core.database.stock.VendorEntity
+import com.example.core.database.stock.VendorIncidentEntity
+import com.example.core.database.stock.VendorPriceHistoryEntity
 import com.example.core.db.SeedData
 import com.example.core.types.SyncStatus
 import com.example.feature.stock.domain.AvailabilityEngine
@@ -28,10 +32,17 @@ data class StockDataState(
     val vendors: List<VendorEntity> = emptyList(),
     val allocations: List<EventStockAllocationEntity> = emptyList(),
     val challans: List<ChallanEntity> = emptyList(),
-    val challanItems: List<ChallanItemEntity> = emptyList()
+    val challanItems: List<ChallanItemEntity> = emptyList(),
+    val stockTransactions: List<StockTransactionEntity> = emptyList(),
+    val vendorCatalog: List<VendorCatalogItemEntity> = emptyList(),
+    val vendorPriceHistory: List<VendorPriceHistoryEntity> = emptyList(),
+    val vendorIncidents: List<VendorIncidentEntity> = emptyList()
 ) {
     fun allocationsForEvent(eventId: String): List<EventStockAllocationEntity> =
         allocations.filter { it.eventId == eventId }
+
+    fun allocationsForVendor(vendorId: String): List<EventStockAllocationEntity> =
+        allocations.filter { it.vendorId == vendorId }.sortedByDescending { it.eventDate }
 
     fun challansForEvent(eventId: String): List<ChallanEntity> =
         challans.filter { it.eventId == eventId }.sortedByDescending { it.timestamp }
@@ -42,6 +53,21 @@ data class StockDataState(
     fun inventoryById(itemId: String): InventoryMasterEntity? =
         inventory.firstOrNull { it.id == itemId }
 
+    fun vendorById(vendorId: String): VendorEntity? =
+        vendors.firstOrNull { it.id == vendorId }
+
+    fun catalogForVendor(vendorId: String): List<VendorCatalogItemEntity> =
+        vendorCatalog.filter { it.vendorId == vendorId }.sortedBy { it.itemName }
+
+    fun priceHistoryForVendor(vendorId: String): List<VendorPriceHistoryEntity> =
+        vendorPriceHistory.filter { it.vendorId == vendorId }.sortedByDescending { it.effectiveDate }
+
+    fun incidentsForVendor(vendorId: String): List<VendorIncidentEntity> =
+        vendorIncidents.filter { it.vendorId == vendorId }.sortedByDescending { it.incidentDate }
+
+    fun transactionsForItem(itemId: String): List<StockTransactionEntity> =
+        stockTransactions.filter { it.inventoryItemId == itemId }.sortedByDescending { it.timestamp }
+
     fun activeClashesCount(cleaningBufferEnabled: Boolean = true): Int =
         AvailabilityEngine.countActiveClashes(inventory, allocations, cleaningBufferEnabled)
 
@@ -50,11 +76,25 @@ data class StockDataState(
 
     fun deadlinesAlertCount(nowMs: Long = System.currentTimeMillis()): Int =
         returnDeadlineAlerts(nowMs).size
+
+    val lowStockConsumablesCount: Int
+        get() = inventory.count {
+            it.stockType == "ONE_TIME_CONSUMABLE" && it.lowStockThreshold > 0 && it.totalOwnQty <= it.lowStockThreshold
+        }
 }
 
 class StockViewModel(application: Application) : AndroidViewModel(application) {
     private val repository = StockRepository(application.applicationContext)
     private val seeded = MutableStateFlow(false)
+
+    private val crmFlow = combine(
+        repository.stockTransactions,
+        repository.vendorCatalog,
+        repository.vendorPriceHistory,
+        repository.vendorIncidents
+    ) { txs, cat, hist, inc ->
+        CrmPart(txs, cat, hist, inc)
+    }
 
     val state: StateFlow<StockDataState> = combine(
         seeded,
@@ -72,10 +112,24 @@ class StockViewModel(application: Application) : AndroidViewModel(application) {
         )
     }.combine(repository.challanItems) { partial, items ->
         partial.copy(challanItems = items)
+    }.combine(crmFlow) { partial, crm ->
+        partial.copy(
+            stockTransactions = crm.txs,
+            vendorCatalog = crm.cat,
+            vendorPriceHistory = crm.hist,
+            vendorIncidents = crm.inc
+        )
     }.stateIn(
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(5000),
         initialValue = StockDataState()
+    )
+
+    private data class CrmPart(
+        val txs: List<StockTransactionEntity>,
+        val cat: List<VendorCatalogItemEntity>,
+        val hist: List<VendorPriceHistoryEntity>,
+        val inc: List<VendorIncidentEntity>
     )
 
     init {
@@ -246,6 +300,96 @@ class StockViewModel(application: Application) : AndroidViewModel(application) {
                 writeOffMissingOwn = writeOffMissingOwn,
                 actor = actor
             )
+            onDone?.invoke()
+        }
+    }
+
+    fun recordStockInPurchase(
+        inventoryItemId: String,
+        addedQty: Int,
+        unitPrice: Double,
+        supplierName: String,
+        note: String,
+        actor: String,
+        onDone: (() -> Unit)? = null
+    ) {
+        viewModelScope.launch {
+            repository.recordStockInPurchase(inventoryItemId, addedQty, unitPrice, supplierName, note, actor)
+            onDone?.invoke()
+        }
+    }
+
+    fun recordPhysicalAudit(
+        inventoryItemId: String,
+        actualQty: Int,
+        note: String,
+        actor: String,
+        onDone: ((variance: Int) -> Unit)? = null
+    ) {
+        viewModelScope.launch {
+            val variance = repository.recordPhysicalAudit(inventoryItemId, actualQty, note, actor)
+            onDone?.invoke(variance)
+        }
+    }
+
+    fun logConsumableOut(
+        inventoryItemId: String,
+        qtyOut: Int,
+        eventId: String?,
+        note: String,
+        actor: String,
+        onDone: (() -> Unit)? = null
+    ) {
+        viewModelScope.launch {
+            repository.logConsumableOut(inventoryItemId, qtyOut, eventId, note, actor)
+            onDone?.invoke()
+        }
+    }
+
+    fun upsertVendorRate(
+        vendorId: String,
+        itemName: String,
+        unit: String,
+        newRate: Double,
+        source: String = "MANUAL_UPDATE",
+        eventId: String? = null,
+        note: String = "",
+        actor: String,
+        existingCatalogId: String? = null,
+        onDone: (() -> Unit)? = null
+    ) {
+        viewModelScope.launch {
+            repository.upsertVendorRate(vendorId, itemName, unit, newRate, source, eventId, note, actor, existingCatalogId)
+            onDone?.invoke()
+        }
+    }
+
+    fun deleteVendorCatalogItem(id: String, actor: String, onDone: (() -> Unit)? = null) {
+        viewModelScope.launch {
+            repository.deleteVendorCatalogItem(id, actor)
+            onDone?.invoke()
+        }
+    }
+
+    fun logVendorIncident(
+        vendorId: String,
+        eventId: String?,
+        incidentType: String,
+        severity: String,
+        description: String,
+        photoUri: String?,
+        actor: String,
+        onDone: (() -> Unit)? = null
+    ) {
+        viewModelScope.launch {
+            repository.logVendorIncident(vendorId, eventId, incidentType, severity, description, photoUri, actor)
+            onDone?.invoke()
+        }
+    }
+
+    fun deleteVendorIncident(id: String, vendorId: String, actor: String, onDone: (() -> Unit)? = null) {
+        viewModelScope.launch {
+            repository.deleteVendorIncident(id, vendorId, actor)
             onDone?.invoke()
         }
     }

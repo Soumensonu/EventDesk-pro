@@ -5,6 +5,8 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -23,21 +25,29 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.Build
 import androidx.compose.material.icons.rounded.CalendarMonth
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material.icons.rounded.FactCheck
+import androidx.compose.material.icons.rounded.Inventory2
+import androidx.compose.material.icons.rounded.Lock
+import androidx.compose.material.icons.rounded.Outbox
 import androidx.compose.material.icons.rounded.Phone
+import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material.icons.rounded.Storefront
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material.icons.rounded.WarningAmber
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
@@ -48,6 +58,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
@@ -63,8 +75,12 @@ import com.example.core.types.SyncStatus
 import com.example.feature.stock.domain.AvailabilityEngine
 import com.example.feature.stock.domain.OwnershipMode
 import com.example.feature.stock.domain.StockCategory
+import com.example.feature.stock.domain.StockType
+import com.example.feature.stock.domain.TrackingMode
 import com.example.feature.stock.domain.formatStockDate
+import com.example.feature.stock.domain.formatStockFullDate
 import com.example.ui.components.EventDeskDropdownField
+import com.example.ui.components.EventDeskSheetActions
 import com.example.ui.theme.CurrencyText
 import com.example.ui.theme.EventDeskTokens
 import com.example.ui.theme.EventDeskTypography
@@ -74,12 +90,26 @@ import com.example.ui.theme.StatusAmber
 import com.example.ui.theme.StatusCrimson
 import com.example.ui.theme.StatusEmerald
 import com.example.ui.theme.StatusPill
+import java.util.Locale
 
 private enum class StockHubTab(val label: String) {
-    GODOWN("Own Godown"),
-    VENDORS("Vendor Directory")
+    RETURNABLE("Returnable Assets"),
+    CONSUMABLES("One-Time Items"),
+    RATE_CHARTS("Rate Charts"),
+    VENDORS("Vendors")
 }
 
+private val VENDOR_CATEGORIES = listOf(
+    "Furniture & Tent",
+    "Sound & Lighting",
+    "Catering & Crockery",
+    "Floral & Decor",
+    "Printing & Flex",
+    "Travels & Fleet",
+    "General Rental"
+)
+
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun GodownAndVendorScreen(
     stockState: StockDataState,
@@ -90,19 +120,28 @@ fun GodownAndVendorScreen(
     activeActorCode: String,
     privacyMasked: Boolean,
     onOpenModuleStudio: () -> Unit,
+    onOpenVendorProfile: (String) -> Unit = {},
+    onOpenMaintenance: (() -> Unit)? = null,
     onToast: (String) -> Unit,
     modifier: Modifier = Modifier
 ) {
     val tokens = EventDeskTokens.current
     var activeTab by remember(ownGodownGloballyEnabled) {
-        mutableStateOf(if (ownGodownGloballyEnabled) StockHubTab.GODOWN else StockHubTab.VENDORS)
+        mutableStateOf(if (ownGodownGloballyEnabled) StockHubTab.RETURNABLE else StockHubTab.VENDORS)
     }
     var checkDayOffset by remember { mutableIntStateOf(0) }
     var editingItem by remember { mutableStateOf<InventoryMasterEntity?>(null) }
-    var showAddItem by remember { mutableStateOf(false) }
+    var addItemDefaultType by remember { mutableStateOf<StockType?>(null) }
     var editingVendor by remember { mutableStateOf<VendorEntity?>(null) }
     var showAddVendor by remember { mutableStateOf(false) }
     var selectedVendorCategory by remember { mutableStateOf("All") }
+
+    var showStockInDialog by remember { mutableStateOf(false) }
+    var showAuditDialog by remember { mutableStateOf(false) }
+    var dialogInitialItemId by remember { mutableStateOf<String?>(null) }
+    var consumableOutTarget by remember { mutableStateOf<InventoryMasterEntity?>(null) }
+    var quickRateTarget by remember { mutableStateOf<InventoryMasterEntity?>(null) }
+    var showConsumableRateChart by remember { mutableStateOf(false) }
 
     val now = remember(stockState.allocations) { System.currentTimeMillis() }
     val eventNamesById = remember(allEvents) { allEvents.associate { it.id to it.title } }
@@ -110,6 +149,14 @@ fun GodownAndVendorScreen(
     val activeClashesCount = remember(stockState.inventory, stockState.allocations) {
         stockState.activeClashesCount(cleaningBufferEnabled = true)
     }
+
+    val returnableItems = remember(stockState.inventory) {
+        stockState.inventory.filter { it.stockType != StockType.ONE_TIME_CONSUMABLE.name }
+    }
+    val consumableItems = remember(stockState.inventory) {
+        stockState.inventory.filter { it.stockType == StockType.ONE_TIME_CONSUMABLE.name }
+    }
+    val lowStockCount = stockState.lowStockConsumablesCount
 
     val checkDateStart = now + checkDayOffset * AvailabilityEngine.ONE_DAY_MS
     val checkDateEnd = checkDateStart + AvailabilityEngine.ONE_DAY_MS
@@ -138,29 +185,44 @@ fun GodownAndVendorScreen(
                 Column(modifier = Modifier.weight(1f)) {
                     Text("Stock & Vendors", style = EventDeskTypography.displayMedium, color = tokens.textPrimary)
                     Text(
-                        text = if (isOwner) "Unified Own vs. Rented Radar" else "Field Godown & Challan Directory",
+                        text = if (isOwner) "Assets, Consumables, Rates & Vendor CRM" else "Godown Counts, Audits & Vendor Contacts",
                         style = EventDeskTypography.labelMedium,
                         color = tokens.textMuted
                     )
                 }
-                if (isOwner) {
-                    Surface(
-                        onClick = onOpenModuleStudio,
-                        shape = RoundedCornerShape(14.dp),
-                        color = tokens.goldAccent.copy(alpha = 0.16f),
-                        border = BorderStroke(1.dp, tokens.glassBorder),
-                        modifier = Modifier.minimumInteractiveComponentSize()
-                    ) {
-                        Box(modifier = Modifier.padding(10.dp), contentAlignment = Alignment.Center) {
-                            Icon(Icons.Rounded.Tune, contentDescription = "Module Studio", tint = tokens.goldText, modifier = Modifier.size(18.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    if (onOpenMaintenance != null) {
+                        Surface(
+                            onClick = onOpenMaintenance,
+                            shape = RoundedCornerShape(14.dp),
+                            color = tokens.goldAccent.copy(alpha = 0.16f),
+                            border = BorderStroke(1.dp, tokens.glassBorder),
+                            modifier = Modifier.minimumInteractiveComponentSize().testTag("stock_open_maintenance_button")
+                        ) {
+                            Box(modifier = Modifier.padding(10.dp), contentAlignment = Alignment.Center) {
+                                Icon(Icons.Rounded.Build, contentDescription = "Maintenance & Service", tint = tokens.goldText, modifier = Modifier.size(18.dp))
+                            }
+                        }
+                    }
+                    if (isOwner) {
+                        Surface(
+                            onClick = onOpenModuleStudio,
+                            shape = RoundedCornerShape(14.dp),
+                            color = tokens.goldAccent.copy(alpha = 0.16f),
+                            border = BorderStroke(1.dp, tokens.glassBorder),
+                            modifier = Modifier.minimumInteractiveComponentSize()
+                        ) {
+                            Box(modifier = Modifier.padding(10.dp), contentAlignment = Alignment.Center) {
+                                Icon(Icons.Rounded.Tune, contentDescription = "Module Settings", tint = tokens.goldText, modifier = Modifier.size(18.dp))
+                            }
                         }
                     }
                 }
             }
         }
 
-        // Live Urgent Radar Banner (Clashes + Return Deadlines)
-        if (activeClashesCount > 0 || deadlineAlerts.isNotEmpty()) {
+        // Urgent Radar Banner (Clashes + Return Deadlines + Low Stock)
+        if (activeClashesCount > 0 || deadlineAlerts.isNotEmpty() || lowStockCount > 0) {
             item {
                 GlassCard(
                     cornerRadius = 18.dp,
@@ -177,6 +239,20 @@ fun GodownAndVendorScreen(
                                     text = "$activeClashesCount Double-Booking Clash${if (activeClashesCount > 1) "es" else ""} detected across events",
                                     style = EventDeskTypography.labelLarge,
                                     color = StatusCrimson
+                                )
+                            }
+                        }
+                        if (lowStockCount > 0) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier.clickable { activeTab = StockHubTab.CONSUMABLES }
+                            ) {
+                                Icon(Icons.Rounded.Inventory2, contentDescription = null, tint = StatusAmber, modifier = Modifier.size(16.dp))
+                                Spacer(Modifier.width(6.dp))
+                                Text(
+                                    text = "$lowStockCount One-Time Item${if (lowStockCount > 1) "s" else ""} running low in godown • Tap to view",
+                                    style = EventDeskTypography.labelLarge,
+                                    color = StatusAmber
                                 )
                             }
                         }
@@ -205,12 +281,17 @@ fun GodownAndVendorScreen(
             }
         }
 
-        // Segmented Hub Switcher
+        // Top Segmented Pill Tabs
         item {
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                StockHubTab.entries.forEach { tab ->
+            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                items(StockHubTab.entries) { tab ->
+                    val label = if (tab == StockHubTab.CONSUMABLES && lowStockCount > 0) {
+                        "${tab.label} ($lowStockCount Low)"
+                    } else {
+                        tab.label
+                    }
                     SelectableMiniChip(
-                        label = tab.label,
+                        label = label,
                         selected = activeTab == tab,
                         onClick = { activeTab = tab }
                     )
@@ -218,45 +299,526 @@ fun GodownAndVendorScreen(
             }
         }
 
-        if (activeTab == StockHubTab.GODOWN) {
-            if (!ownGodownGloballyEnabled) {
-                item {
-                    GlassCard(cornerRadius = 18.dp, strong = true, contentPadding = PaddingValues(16.dp)) {
-                        Text("Own Godown Stock is turned OFF", style = EventDeskTypography.titleLarge, color = StatusAmber)
-                        Spacer(Modifier.height(6.dp))
-                        Text(
-                            text = "Your catalog data is safely preserved. Re-enable Own Godown Stock in Business Module Studio whenever needed, or manage Vendor Directory for 100% rented workflows.",
-                            style = EventDeskTypography.bodyMedium,
-                            color = tokens.textMuted
+        // Quick Action Bar for Returnable & One-Time tabs
+        if (ownGodownGloballyEnabled && (activeTab == StockHubTab.RETURNABLE || activeTab == StockHubTab.CONSUMABLES)) {
+            item {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    GoldPrimaryButton(
+                        text = "+ Stock In",
+                        onClick = {
+                            val list = if (activeTab == StockHubTab.CONSUMABLES) consumableItems else returnableItems
+                            dialogInitialItemId = list.firstOrNull()?.id
+                            showStockInDialog = true
+                        },
+                        modifier = Modifier
+                            .weight(1f)
+                            .testTag("stock_in_button")
+                    )
+                    OutlinedButton(
+                        onClick = {
+                            val list = if (activeTab == StockHubTab.CONSUMABLES) consumableItems else returnableItems
+                            dialogInitialItemId = list.firstOrNull()?.id
+                            showAuditDialog = true
+                        },
+                        shape = RoundedCornerShape(14.dp),
+                        border = BorderStroke(1.dp, tokens.goldAccent.copy(alpha = 0.6f)),
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(48.dp)
+                            .testTag("physical_audit_button")
+                    ) {
+                        Icon(Icons.Rounded.FactCheck, contentDescription = null, tint = tokens.goldText, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("Physical Audit", color = tokens.goldText, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                }
+            }
+        }
+
+        when (activeTab) {
+            StockHubTab.RETURNABLE -> {
+                if (!ownGodownGloballyEnabled) {
+                    item { GodownDisabledCard(isOwner, onOpenModuleStudio) }
+                } else {
+                    item {
+                        GlassCard(cornerRadius = 18.dp, strong = true, contentPadding = PaddingValues(14.dp)) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Icon(Icons.Rounded.CalendarMonth, contentDescription = null, tint = tokens.goldText, modifier = Modifier.size(18.dp))
+                                Spacer(Modifier.width(6.dp))
+                                Text(
+                                    text = "Availability Checker • ${formatStockDate(checkDateStart)}",
+                                    style = EventDeskTypography.titleMedium,
+                                    color = tokens.goldText
+                                )
+                            }
+                            Spacer(Modifier.height(8.dp))
+                            LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                items(listOf(0 to "Today", 1 to "+1d", 2 to "+2d", 5 to "+5d", 7 to "+7d")) { (offset, label) ->
+                                    SelectableMiniChip(
+                                        label = label,
+                                        selected = checkDayOffset == offset,
+                                        onClick = { checkDayOffset = offset }
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    item {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text("Returnable Assets (${returnableItems.size})", style = EventDeskTypography.titleLarge, color = tokens.textPrimary)
+                            Surface(
+                                onClick = { addItemDefaultType = StockType.RETURNABLE_ASSET },
+                                shape = RoundedCornerShape(12.dp),
+                                color = tokens.goldAccent.copy(alpha = 0.18f),
+                                border = BorderStroke(1.dp, tokens.goldAccent.copy(alpha = 0.5f)),
+                                modifier = Modifier
+                                    .minimumInteractiveComponentSize()
+                                    .testTag("add_inventory_button")
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                ) {
+                                    Icon(Icons.Rounded.Add, contentDescription = null, tint = tokens.goldText, modifier = Modifier.size(16.dp))
+                                    Text("Add Asset", style = EventDeskTypography.labelLarge, color = tokens.goldText)
+                                }
+                            }
+                        }
+                    }
+
+                    items(returnableItems, key = { it.id }) { item ->
+                        val availability = AvailabilityEngine.checkAvailability(
+                            item = item,
+                            requestedQty = 1,
+                            dispatchDate = checkDateStart,
+                            returnDate = checkDateEnd,
+                            cleaningBufferDays = 1,
+                            allAllocations = stockState.allocations,
+                            eventNamesById = eventNamesById,
+                            cleaningBufferEnabled = true
                         )
-                        if (isOwner) {
-                            Spacer(Modifier.height(10.dp))
-                            GoldPrimaryButton(text = "Open Module Studio", onClick = onOpenModuleStudio, modifier = Modifier.fillMaxWidth())
+                        val isRentOnly = item.ownershipMode == OwnershipMode.RENT_ONLY.name
+                        val isSingleAsset = item.trackingMode == TrackingMode.SINGLE_ASSET.name
+                        val hasBooked = availability.bookedByOthersQty > 0
+                        val shortageOnDate = !isRentOnly && availability.bookedByOthersQty > (item.totalOwnQty - item.underRepairQty).coerceAtLeast(0)
+
+                        GlassCard(
+                            cornerRadius = 18.dp,
+                            goldBorder = !shortageOnDate,
+                            contentPadding = PaddingValues(14.dp)
+                        ) {
+                            Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(item.itemName, style = EventDeskTypography.titleMedium, color = tokens.textPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    Text(
+                                        text = "${runCatching { StockCategory.valueOf(item.category).label }.getOrDefault(item.category)} • ${if (isSingleAsset) "Single Asset" else "Bulk Quantity"}",
+                                        style = EventDeskTypography.labelSmall,
+                                        color = tokens.textMuted
+                                    )
+                                }
+                                IconButton(
+                                    onClick = {
+                                        dialogInitialItemId = item.id
+                                        showAuditDialog = true
+                                    }
+                                ) {
+                                    Icon(Icons.Rounded.FactCheck, contentDescription = "Audit ${item.itemName}", tint = tokens.textMuted, modifier = Modifier.size(18.dp))
+                                }
+                                IconButton(onClick = { editingItem = item }) {
+                                    Icon(Icons.Rounded.Edit, contentDescription = "Edit ${item.itemName}", tint = tokens.goldAccent, modifier = Modifier.size(18.dp))
+                                }
+                                IconButton(
+                                    onClick = {
+                                        viewModel.deleteInventoryItem(item.id, activeActorCode) {
+                                            onToast("Removed ${item.itemName}")
+                                        }
+                                    }
+                                ) {
+                                    Icon(Icons.Rounded.DeleteOutline, contentDescription = "Delete ${item.itemName}", tint = tokens.textMuted, modifier = Modifier.size(18.dp))
+                                }
+                            }
+
+                            Spacer(Modifier.height(6.dp))
+                            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                StatusPill(label = "Own ${item.totalOwnQty}", color = tokens.goldAccent, dotVisible = false)
+                                StatusPill(
+                                    label = if (isRentOnly) "Rent Only" else "Available ${availability.availableOwnQty}",
+                                    color = if (shortageOnDate) StatusCrimson else StatusEmerald,
+                                    dotVisible = false
+                                )
+                                if (availability.bookedByOthersQty > 0) {
+                                    StatusPill(label = "On Site ${availability.bookedByOthersQty}", color = StatusAmber, dotVisible = false)
+                                }
+                                if (item.underRepairQty > 0) {
+                                    StatusPill(label = "Repair ${item.underRepairQty}", color = StatusAmber, dotVisible = false)
+                                }
+                                if (item.writtenOffQty > 0) {
+                                    StatusPill(label = "Lost ${item.writtenOffQty}", color = StatusCrimson, dotVisible = false)
+                                }
+                            }
+
+                            // Usage & Lifecycle Counter
+                            Spacer(Modifier.height(8.dp))
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = if (isSingleAsset) {
+                                        "Events Used: ${item.totalEventsUsed}"
+                                    } else {
+                                        "Events: ${item.totalEventsUsed} • Piece-Trips: ${item.cumulativeDispatchedQty}"
+                                    },
+                                    style = EventDeskTypography.labelSmall,
+                                    color = tokens.textPrimary
+                                )
+                                item.lastAuditDate?.let { last ->
+                                    Text(
+                                        text = "Last Audit: ${formatStockFullDate(last)}",
+                                        style = EventDeskTypography.labelSmall,
+                                        color = tokens.textMuted
+                                    )
+                                }
+                            }
+
+                            if (!isSingleAsset && item.estimatedLifeEvents > 0) {
+                                val progress = (item.totalEventsUsed.toFloat() / item.estimatedLifeEvents.toFloat()).coerceIn(0f, 1f)
+                                Spacer(Modifier.height(6.dp))
+                                LinearProgressIndicator(
+                                    progress = { progress },
+                                    color = if (progress > 0.85f) StatusAmber else StatusEmerald,
+                                    trackColor = tokens.subtleBorder,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(6.dp)
+                                        .clip(RoundedCornerShape(4.dp))
+                                )
+                                Spacer(Modifier.height(2.dp))
+                                Text(
+                                    text = "Lifecycle: ${item.totalEventsUsed} / ${item.estimatedLifeEvents} events",
+                                    style = EventDeskTypography.labelSmall,
+                                    color = tokens.textMuted
+                                )
+                            }
+
+                            // SINGLE_ASSET ROI badge — strictly Owner-only + Privacy Eye
+                            if (isOwner && isSingleAsset && (item.totalRevenueEarned > 0.0 || item.purchaseCostPrice > 0.0)) {
+                                Spacer(Modifier.height(8.dp))
+                                Surface(
+                                    shape = RoundedCornerShape(10.dp),
+                                    color = StatusEmerald.copy(alpha = 0.14f),
+                                    border = BorderStroke(1.dp, StatusEmerald.copy(alpha = 0.4f))
+                                ) {
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(horizontal = 10.dp, vertical = 6.dp),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Text("Revenue Earned (ROI)", style = EventDeskTypography.labelSmall, color = StatusEmerald)
+                                        CurrencyText(item.totalRevenueEarned.toLong(), privacyMasked, EventDeskTypography.labelLarge, StatusEmerald)
+                                    }
+                                }
+                            }
+
+                            if (hasBooked) {
+                                Spacer(Modifier.height(6.dp))
+                                Text(
+                                    text = "Booked on ${formatStockDate(checkDateStart)}: ${availability.clashes.joinToString { "${it.conflictingEventName} (${it.conflictingQty})" }}",
+                                    style = EventDeskTypography.labelSmall,
+                                    color = if (shortageOnDate) StatusCrimson else StatusAmber
+                                )
+                            }
+
+                            // STRICT RBAC: Never show rental, vendor penalty, or client recovery rates to Supervisors
+                            if (isOwner) {
+                                Spacer(Modifier.height(8.dp))
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween
+                                ) {
+                                    Column {
+                                        Text("Rent Rate", style = EventDeskTypography.labelSmall, color = tokens.textMuted)
+                                        CurrencyText(item.defaultRentalRate, privacyMasked, EventDeskTypography.labelLarge, tokens.goldText)
+                                    }
+                                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                        Text("Vendor Pen.", style = EventDeskTypography.labelSmall, color = tokens.textMuted)
+                                        CurrencyText(item.vendorPenaltyRate, privacyMasked, EventDeskTypography.labelLarge, StatusCrimson)
+                                    }
+                                    Column(horizontalAlignment = Alignment.End) {
+                                        Text("Client Rec.", style = EventDeskTypography.labelSmall, color = tokens.textMuted)
+                                        CurrencyText(item.clientRecoveryRate, privacyMasked, EventDeskTypography.labelLarge, StatusAmber)
+                                    }
+                                }
+                            }
                         }
                     }
                 }
-            } else {
-                // Date Availability Checker
-                item {
-                    GlassCard(cornerRadius = 18.dp, strong = true, contentPadding = PaddingValues(14.dp)) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Icon(Icons.Rounded.CalendarMonth, contentDescription = null, tint = tokens.goldText, modifier = Modifier.size(18.dp))
-                            Spacer(Modifier.width(6.dp))
-                            Text(
-                                text = "Date Availability Checker • ${formatStockDate(checkDateStart)}",
-                                style = EventDeskTypography.titleMedium,
-                                color = tokens.goldText
-                            )
+            }
+
+            StockHubTab.CONSUMABLES -> {
+                if (!ownGodownGloballyEnabled) {
+                    item { GodownDisabledCard(isOwner, onOpenModuleStudio) }
+                } else {
+                    item {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text("One-Time Items (${consumableItems.size})", style = EventDeskTypography.titleLarge, color = tokens.textPrimary)
+                            Surface(
+                                onClick = { addItemDefaultType = StockType.ONE_TIME_CONSUMABLE },
+                                shape = RoundedCornerShape(12.dp),
+                                color = tokens.goldAccent.copy(alpha = 0.18f),
+                                border = BorderStroke(1.dp, tokens.goldAccent.copy(alpha = 0.5f)),
+                                modifier = Modifier
+                                    .minimumInteractiveComponentSize()
+                                    .testTag("add_consumable_button")
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                ) {
+                                    Icon(Icons.Rounded.Add, contentDescription = null, tint = tokens.goldText, modifier = Modifier.size(16.dp))
+                                    Text("Add Item", style = EventDeskTypography.labelLarge, color = tokens.goldText)
+                                }
+                            }
                         }
-                        Spacer(Modifier.height(8.dp))
-                        LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            items(listOf(0 to "Today", 1 to "+1d", 2 to "+2d", 5 to "+5d", 7 to "+7d")) { (offset, label) ->
-                                SelectableMiniChip(
-                                    label = label,
-                                    selected = checkDayOffset == offset,
-                                    onClick = { checkDayOffset = offset }
+                    }
+
+                    if (consumableItems.isEmpty()) {
+                        item {
+                            GlassCard(cornerRadius = 18.dp, contentPadding = PaddingValues(18.dp)) {
+                                Text("No one-time consumables added yet.", style = EventDeskTypography.titleMedium, color = tokens.textPrimary)
+                                Spacer(Modifier.height(4.dp))
+                                Text("Track fuel gels, tissue packs, tapes, ribbons, or zip ties that are permanently deducted when used.", style = EventDeskTypography.bodyMedium, color = tokens.textMuted)
+                            }
+                        }
+                    }
+
+                    items(consumableItems, key = { it.id }) { item ->
+                        val isLowStock = item.lowStockThreshold > 0 && item.totalOwnQty <= item.lowStockThreshold
+                        GlassCard(
+                            cornerRadius = 18.dp,
+                            goldBorder = !isLowStock,
+                            contentPadding = PaddingValues(14.dp)
+                        ) {
+                            Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(item.itemName, style = EventDeskTypography.titleMedium, color = tokens.textPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    Text(
+                                        text = "${runCatching { StockCategory.valueOf(item.category).label }.getOrDefault(item.category)} • One-Time Consumable",
+                                        style = EventDeskTypography.labelSmall,
+                                        color = tokens.textMuted
+                                    )
+                                }
+                                IconButton(onClick = { editingItem = item }) {
+                                    Icon(Icons.Rounded.Edit, contentDescription = "Edit ${item.itemName}", tint = tokens.goldAccent, modifier = Modifier.size(18.dp))
+                                }
+                                IconButton(
+                                    onClick = {
+                                        viewModel.deleteInventoryItem(item.id, activeActorCode) {
+                                            onToast("Removed ${item.itemName}")
+                                        }
+                                    }
+                                ) {
+                                    Icon(Icons.Rounded.DeleteOutline, contentDescription = "Delete ${item.itemName}", tint = tokens.textMuted, modifier = Modifier.size(18.dp))
+                                }
+                            }
+
+                            Spacer(Modifier.height(6.dp))
+                            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                StatusPill(
+                                    label = "In Stock: ${item.totalOwnQty} ${item.unit}",
+                                    color = if (isLowStock) StatusCrimson else StatusEmerald,
+                                    dotVisible = false
+                                )
+                                if (isLowStock) {
+                                    StatusPill(
+                                        label = "Low Stock (Min ${item.lowStockThreshold})",
+                                        color = StatusCrimson,
+                                        dotVisible = true
+                                    )
+                                } else if (item.lowStockThreshold > 0) {
+                                    StatusPill(
+                                        label = "Alert <= ${item.lowStockThreshold}",
+                                        color = tokens.goldAccent,
+                                        dotVisible = false
+                                    )
+                                }
+                            }
+
+                            Spacer(Modifier.height(8.dp))
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                if (isOwner) {
+                                    Row(horizontalArrangement = Arrangement.spacedBy(18.dp)) {
+                                        Column {
+                                            Text("Cost Price", style = EventDeskTypography.labelSmall, color = tokens.textMuted)
+                                            CurrencyText(item.purchaseCostPrice.toLong(), privacyMasked, EventDeskTypography.labelLarge, tokens.textPrimary)
+                                        }
+                                        Column {
+                                            Text("Selling Rate", style = EventDeskTypography.labelSmall, color = tokens.textMuted)
+                                            CurrencyText(item.clientSellingRate.toLong(), privacyMasked, EventDeskTypography.labelLarge, tokens.goldText)
+                                        }
+                                    }
+                                } else {
+                                    item.lastAuditDate?.let { last ->
+                                        Text("Last Audit: ${formatStockFullDate(last)}", style = EventDeskTypography.labelSmall, color = tokens.textMuted)
+                                    } ?: Spacer(Modifier.width(1.dp))
+                                }
+
+                                OutlinedButton(
+                                    onClick = { consumableOutTarget = item },
+                                    enabled = item.totalOwnQty > 0,
+                                    shape = RoundedCornerShape(12.dp),
+                                    border = BorderStroke(1.dp, StatusAmber.copy(alpha = 0.6f)),
+                                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                                    modifier = Modifier.height(48.dp)
+                                ) {
+                                    Icon(Icons.Rounded.Outbox, contentDescription = null, tint = StatusAmber, modifier = Modifier.size(16.dp))
+                                    Spacer(Modifier.width(4.dp))
+                                    Text("Issue / Use", color = StatusAmber, style = EventDeskTypography.labelLarge)
+                                }
+                            }
+
+                            if (isOwner && item.lastAuditDate != null) {
+                                Spacer(Modifier.height(4.dp))
+                                Text(
+                                    text = "Last Audit: ${formatStockFullDate(item.lastAuditDate)}",
+                                    style = EventDeskTypography.labelSmall,
+                                    color = tokens.textMuted
                                 )
                             }
+                        }
+                    }
+                }
+            }
+
+            StockHubTab.RATE_CHARTS -> {
+                if (!isOwner) {
+                    item {
+                        GlassCard(cornerRadius = 18.dp, strong = true, contentPadding = PaddingValues(18.dp)) {
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                Icon(Icons.Rounded.Lock, contentDescription = null, tint = StatusAmber, modifier = Modifier.size(24.dp))
+                                Column {
+                                    Text("Owner-Only Rate Charts", style = EventDeskTypography.titleLarge, color = tokens.textPrimary)
+                                    Text("Purchase costs, rental rates, selling rates, and damage penalties are restricted to the Owner workspace.", style = EventDeskTypography.bodyMedium, color = tokens.textMuted)
+                                }
+                            }
+                        }
+                    }
+                } else {
+                    item {
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            SelectableMiniChip(
+                                label = "Returnable Rental & Penalty",
+                                selected = !showConsumableRateChart,
+                                onClick = { showConsumableRateChart = false }
+                            )
+                            SelectableMiniChip(
+                                label = "One-Time Cost & Selling",
+                                selected = showConsumableRateChart,
+                                onClick = { showConsumableRateChart = true }
+                            )
+                        }
+                    }
+
+                    val chartItems = if (showConsumableRateChart) consumableItems else returnableItems
+                    if (chartItems.isEmpty()) {
+                        item {
+                            GlassCard(cornerRadius = 18.dp, contentPadding = PaddingValues(16.dp)) {
+                                Text("No items in this rate chart yet.", style = EventDeskTypography.bodyMedium, color = tokens.textMuted)
+                            }
+                        }
+                    }
+
+                    items(chartItems, key = { "rate_${it.id}" }) { item ->
+                        GlassCard(cornerRadius = 16.dp, goldBorder = false, contentPadding = PaddingValues(14.dp)) {
+                            Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(item.itemName, style = EventDeskTypography.titleMedium, color = tokens.textPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    Text("Per ${item.unit}", style = EventDeskTypography.labelSmall, color = tokens.textMuted)
+                                }
+                                Surface(
+                                    onClick = { quickRateTarget = item },
+                                    shape = RoundedCornerShape(10.dp),
+                                    color = tokens.goldAccent.copy(alpha = 0.16f),
+                                    modifier = Modifier.minimumInteractiveComponentSize()
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                    ) {
+                                        Icon(Icons.Rounded.Edit, contentDescription = "Edit rates for ${item.itemName}", tint = tokens.goldText, modifier = Modifier.size(14.dp))
+                                        Text("Edit", style = EventDeskTypography.labelMedium, color = tokens.goldText)
+                                    }
+                                }
+                            }
+                            Spacer(Modifier.height(8.dp))
+                            if (showConsumableRateChart) {
+                                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                    Column {
+                                        Text("Purchase Cost", style = EventDeskTypography.labelSmall, color = tokens.textMuted)
+                                        CurrencyText(item.purchaseCostPrice.toLong(), privacyMasked, EventDeskTypography.labelLarge, tokens.textPrimary)
+                                    }
+                                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                        Text("Selling Rate", style = EventDeskTypography.labelSmall, color = tokens.textMuted)
+                                        CurrencyText(item.clientSellingRate.toLong(), privacyMasked, EventDeskTypography.labelLarge, tokens.goldText)
+                                    }
+                                    Column(horizontalAlignment = Alignment.End) {
+                                        Text("Margin", style = EventDeskTypography.labelSmall, color = tokens.textMuted)
+                                        val margin = (item.clientSellingRate - item.purchaseCostPrice).toLong()
+                                        CurrencyText(margin, privacyMasked, EventDeskTypography.labelLarge, if (margin >= 0) StatusEmerald else StatusCrimson)
+                                    }
+                                }
+                            } else {
+                                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                    Column {
+                                        Text("Rental Rate", style = EventDeskTypography.labelSmall, color = tokens.textMuted)
+                                        CurrencyText(item.defaultRentalRate, privacyMasked, EventDeskTypography.labelLarge, tokens.goldText)
+                                    }
+                                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                        Text("Vendor Pen.", style = EventDeskTypography.labelSmall, color = tokens.textMuted)
+                                        CurrencyText(item.vendorPenaltyRate, privacyMasked, EventDeskTypography.labelLarge, StatusCrimson)
+                                    }
+                                    Column(horizontalAlignment = Alignment.End) {
+                                        Text("Client Rec.", style = EventDeskTypography.labelSmall, color = tokens.textMuted)
+                                        CurrencyText(item.clientRecoveryRate, privacyMasked, EventDeskTypography.labelLarge, StatusAmber)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            StockHubTab.VENDORS -> {
+                item {
+                    LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        items(vendorCategories) { cat ->
+                            SelectableMiniChip(
+                                label = cat,
+                                selected = selectedVendorCategory == cat,
+                                onClick = { selectedVendorCategory = cat }
+                            )
                         }
                     }
                 }
@@ -267,198 +829,125 @@ fun GodownAndVendorScreen(
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Text("Inventory Master (${stockState.inventory.size})", style = EventDeskTypography.titleLarge, color = tokens.textPrimary)
+                        Text("Vendors (${filteredVendors.size})", style = EventDeskTypography.titleLarge, color = tokens.textPrimary)
                         GoldPrimaryButton(
-                            text = "Add Item",
-                            onClick = { showAddItem = true },
+                            text = "Add Vendor",
+                            onClick = { showAddVendor = true },
                             leadingContent = {
-                                Icon(Icons.Rounded.Add, contentDescription = null, tint = tokens.bgTop, modifier = Modifier.size(16.dp))
+                                Icon(Icons.Rounded.Add, contentDescription = null, tint = Color(0xFF0B0F1A), modifier = Modifier.size(16.dp))
                             },
-                            modifier = Modifier.testTag("add_inventory_button")
+                            modifier = Modifier.testTag("add_vendor_button")
                         )
                     }
                 }
 
-                items(stockState.inventory, key = { it.id }) { item ->
-                    val availability = AvailabilityEngine.checkAvailability(
-                        item = item,
-                        requestedQty = 1,
-                        dispatchDate = checkDateStart,
-                        returnDate = checkDateEnd,
-                        cleaningBufferDays = 1,
-                        allAllocations = stockState.allocations,
-                        eventNamesById = eventNamesById,
-                        cleaningBufferEnabled = true
-                    )
-                    val isRentOnly = item.ownershipMode == OwnershipMode.RENT_ONLY.name
-                    val hasBooked = availability.bookedByOthersQty > 0
-                    val shortageOnDate = !isRentOnly && availability.bookedByOthersQty > (item.totalOwnQty - item.underRepairQty).coerceAtLeast(0)
-
+                items(filteredVendors, key = { it.id }) { vendor ->
+                    val scoreColor = when {
+                        vendor.reliabilityScore >= 4.2 -> StatusEmerald
+                        vendor.reliabilityScore >= 3.0 -> StatusAmber
+                        else -> StatusCrimson
+                    }
                     GlassCard(
                         cornerRadius = 18.dp,
-                        goldBorder = !shortageOnDate,
-                        contentPadding = PaddingValues(14.dp)
+                        goldBorder = vendor.isBackupVendor,
+                        contentPadding = PaddingValues(14.dp),
+                        modifier = Modifier
+                            .clickable { onOpenVendorProfile(vendor.id) }
+                            .testTag("vendor_card_${vendor.id}")
                     ) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
+                        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+                            Icon(Icons.Rounded.Storefront, contentDescription = null, tint = tokens.goldText, modifier = Modifier.size(22.dp))
+                            Spacer(Modifier.width(10.dp))
                             Column(modifier = Modifier.weight(1f)) {
-                                Text(item.itemName, style = EventDeskTypography.titleMedium, color = tokens.textPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Text(vendor.vendorName, style = EventDeskTypography.titleMedium, color = tokens.textPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                 Text(
-                                    text = "${runCatching { StockCategory.valueOf(item.category).label }.getOrDefault(item.category)} • ${item.ownershipMode.replace('_', ' ')}",
+                                    text = if (isOwner) "${vendor.category} • Credit ${vendor.defaultCreditDays}d" else vendor.category,
                                     style = EventDeskTypography.labelSmall,
-                                    color = tokens.textMuted
+                                    color = StatusEmerald
                                 )
                             }
-                            IconButton(onClick = { editingItem = item }) {
-                                Icon(Icons.Rounded.Edit, contentDescription = "Edit item", tint = tokens.goldAccent, modifier = Modifier.size(18.dp))
+                            IconButton(onClick = { editingVendor = vendor }) {
+                                Icon(Icons.Rounded.Edit, contentDescription = "Edit vendor", tint = tokens.goldAccent, modifier = Modifier.size(18.dp))
                             }
                             IconButton(
                                 onClick = {
-                                    viewModel.deleteInventoryItem(item.id, activeActorCode) {
-                                        onToast("Removed ${item.itemName}")
+                                    viewModel.deleteVendor(vendor.id, activeActorCode) {
+                                        onToast("Removed ${vendor.vendorName}")
                                     }
                                 }
                             ) {
-                                Icon(Icons.Rounded.DeleteOutline, contentDescription = "Delete item", tint = tokens.textMuted, modifier = Modifier.size(18.dp))
+                                Icon(Icons.Rounded.DeleteOutline, contentDescription = "Delete vendor", tint = tokens.textMuted, modifier = Modifier.size(18.dp))
                             }
                         }
 
-                        Spacer(Modifier.height(8.dp))
-                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
-                            StatusPill(label = "Own ${item.totalOwnQty}", color = tokens.goldAccent, dotVisible = false)
-                            StatusPill(
-                                label = if (isRentOnly) "Rent Only" else "Free ${availability.availableOwnQty}",
-                                color = if (shortageOnDate) StatusCrimson else StatusEmerald,
-                                dotVisible = false
-                            )
-                            if (item.underRepairQty > 0) {
-                                StatusPill(label = "Repair ${item.underRepairQty}", color = StatusAmber, dotVisible = false)
+                        Spacer(Modifier.height(6.dp))
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            if (vendor.isBackupVendor) {
+                                StatusPill(
+                                    label = "Backup Vendor",
+                                    color = tokens.goldAccent,
+                                    dotVisible = false
+                                )
                             }
-                            if (item.writtenOffQty > 0) {
-                                StatusPill(label = "Lost ${item.writtenOffQty}", color = StatusCrimson, dotVisible = false)
-                            }
-                        }
-
-                        if (hasBooked) {
-                            Spacer(Modifier.height(6.dp))
-                            Text(
-                                text = "Booked on ${formatStockDate(checkDateStart)}: ${availability.clashes.joinToString { "${it.conflictingEventName} (${it.conflictingQty})" }}",
-                                style = EventDeskTypography.labelSmall,
-                                color = if (shortageOnDate) StatusCrimson else StatusAmber
-                            )
-                        }
-
-                        // STRICT RBAC: Never show rental, vendor penalty, or client recovery rates to Supervisors
-                        if (isOwner) {
-                            Spacer(Modifier.height(8.dp))
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween
+                            Surface(
+                                shape = RoundedCornerShape(99.dp),
+                                color = scoreColor.copy(alpha = 0.14f),
+                                border = BorderStroke(1.dp, scoreColor.copy(alpha = 0.4f))
                             ) {
-                                Column {
-                                    Text("Rent Rate", style = EventDeskTypography.labelSmall, color = tokens.textMuted)
-                                    CurrencyText(item.defaultRentalRate, privacyMasked, EventDeskTypography.labelLarge, tokens.goldText)
-                                }
-                                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                                    Text("Vendor Pen.", style = EventDeskTypography.labelSmall, color = tokens.textMuted)
-                                    CurrencyText(item.vendorPenaltyRate, privacyMasked, EventDeskTypography.labelLarge, StatusCrimson)
-                                }
-                                Column(horizontalAlignment = Alignment.End) {
-                                    Text("Client Rec.", style = EventDeskTypography.labelSmall, color = tokens.textMuted)
-                                    CurrencyText(item.clientRecoveryRate, privacyMasked, EventDeskTypography.labelLarge, StatusAmber)
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-        } else {
-            // Vendor Directory Tab
-            item {
-                LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    items(vendorCategories) { cat ->
-                        SelectableMiniChip(
-                            label = cat,
-                            selected = selectedVendorCategory == cat,
-                            onClick = { selectedVendorCategory = cat }
-                        )
-                    }
-                }
-            }
-
-            item {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text("Vendors (${filteredVendors.size})", style = EventDeskTypography.titleLarge, color = tokens.textPrimary)
-                    GoldPrimaryButton(
-                        text = "Add Vendor",
-                        onClick = { showAddVendor = true },
-                        leadingContent = {
-                            Icon(Icons.Rounded.Add, contentDescription = null, tint = tokens.bgTop, modifier = Modifier.size(16.dp))
-                        },
-                        modifier = Modifier.testTag("add_vendor_button")
-                    )
-                }
-            }
-
-            items(filteredVendors, key = { it.id }) { vendor ->
-                GlassCard(cornerRadius = 18.dp, goldBorder = false, contentPadding = PaddingValues(14.dp)) {
-                    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
-                        Icon(Icons.Rounded.Storefront, contentDescription = null, tint = tokens.goldText, modifier = Modifier.size(22.dp))
-                        Spacer(Modifier.width(10.dp))
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(vendor.vendorName, style = EventDeskTypography.titleMedium, color = tokens.textPrimary)
-                            Text("${vendor.category} • Credit ${vendor.defaultCreditDays}d", style = EventDeskTypography.labelSmall, color = StatusEmerald)
-                        }
-                        IconButton(onClick = { editingVendor = vendor }) {
-                            Icon(Icons.Rounded.Edit, contentDescription = "Edit vendor", tint = tokens.goldAccent, modifier = Modifier.size(18.dp))
-                        }
-                        IconButton(
-                            onClick = {
-                                viewModel.deleteVendor(vendor.id, activeActorCode) {
-                                    onToast("Removed ${vendor.vendorName}")
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(3.dp)
+                                ) {
+                                    Icon(Icons.Rounded.Star, contentDescription = null, tint = scoreColor, modifier = Modifier.size(12.dp))
+                                    Text(
+                                        text = "${String.format(Locale.US, "%.1f", vendor.reliabilityScore)} • ${vendor.totalDealsCount} deals • ${vendor.totalFaultsCount} faults",
+                                        style = EventDeskTypography.labelSmall,
+                                        color = scoreColor
+                                    )
                                 }
                             }
+                        }
+
+                        Spacer(Modifier.height(6.dp))
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
                         ) {
-                            Icon(Icons.Rounded.DeleteOutline, contentDescription = "Delete vendor", tint = tokens.textMuted, modifier = Modifier.size(18.dp))
+                            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
+                                Icon(Icons.Rounded.Phone, contentDescription = null, tint = tokens.textMuted, modifier = Modifier.size(14.dp))
+                                Spacer(Modifier.width(5.dp))
+                                Text(vendor.phone.ifBlank { "No phone" }, style = EventDeskTypography.labelMedium, color = tokens.textPrimary)
+                                if (vendor.address.isNotBlank()) {
+                                    Text(" • ${vendor.address}", style = EventDeskTypography.labelSmall, color = tokens.textMuted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                }
+                            }
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Text("Profile", style = EventDeskTypography.labelSmall, color = tokens.goldText)
+                                Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, contentDescription = null, tint = tokens.goldText, modifier = Modifier.size(16.dp))
+                            }
                         }
-                    }
-                    Spacer(Modifier.height(6.dp))
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Icon(Icons.Rounded.Phone, contentDescription = null, tint = tokens.textMuted, modifier = Modifier.size(14.dp))
-                        Spacer(Modifier.width(5.dp))
-                        Text(vendor.phone.ifBlank { "No phone" }, style = EventDeskTypography.labelMedium, color = tokens.textPrimary)
-                        if (vendor.address.isNotBlank()) {
-                            Text("  •  ${vendor.address}", style = EventDeskTypography.labelSmall, color = tokens.textMuted, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        }
-                    }
-                    if (vendor.notes.isNotBlank()) {
-                        Spacer(Modifier.height(4.dp))
-                        Text(vendor.notes, style = EventDeskTypography.labelSmall, color = tokens.textMuted)
                     }
                 }
             }
         }
     }
 
-    if (showAddItem || editingItem != null) {
+    if (addItemDefaultType != null || editingItem != null) {
         InventoryItemEditorDialog(
             existing = editingItem,
+            defaultStockType = addItemDefaultType ?: StockType.RETURNABLE_ASSET,
             isOwner = isOwner,
             onSave = { item ->
                 viewModel.saveInventoryItem(item, activeActorCode) {
                     onToast("Saved ${item.itemName}")
                 }
-                showAddItem = false
+                addItemDefaultType = null
                 editingItem = null
             },
             onDismiss = {
-                showAddItem = false
+                addItemDefaultType = null
                 editingItem = null
             }
         )
@@ -480,24 +969,118 @@ fun GodownAndVendorScreen(
             }
         )
     }
+
+    if (showStockInDialog) {
+        StockInPurchaseDialog(
+            inventory = stockState.inventory,
+            vendors = stockState.vendors,
+            isOwner = isOwner,
+            initialItemId = dialogInitialItemId,
+            onSave = { itemId, qty, price, supplier, note ->
+                viewModel.recordStockInPurchase(itemId, qty, price, supplier, note, activeActorCode) {
+                    onToast("Stock In recorded (+$qty)")
+                }
+                showStockInDialog = false
+            },
+            onDismiss = { showStockInDialog = false }
+        )
+    }
+
+    if (showAuditDialog) {
+        PhysicalAuditDialog(
+            inventory = stockState.inventory,
+            initialItemId = dialogInitialItemId,
+            onSave = { itemId, actualQty, note ->
+                viewModel.recordPhysicalAudit(itemId, actualQty, note, activeActorCode) { variance ->
+                    val msg = when {
+                        variance < 0 -> "Audit saved • Shortage of ${kotlin.math.abs(variance)}"
+                        variance > 0 -> "Audit saved • Found +$variance"
+                        else -> "Audit matched system stock"
+                    }
+                    onToast(msg)
+                }
+                showAuditDialog = false
+            },
+            onDismiss = { showAuditDialog = false }
+        )
+    }
+
+    consumableOutTarget?.let { target ->
+        ConsumableOutDialog(
+            item = target,
+            events = allEvents,
+            onSave = { qtyOut, eventId, note ->
+                viewModel.logConsumableOut(target.id, qtyOut, eventId, note, activeActorCode) {
+                    onToast("Deducted $qtyOut ${target.unit} of ${target.itemName}")
+                }
+                consumableOutTarget = null
+            },
+            onDismiss = { consumableOutTarget = null }
+        )
+    }
+
+    if (isOwner) {
+        quickRateTarget?.let { target ->
+            QuickRateEditDialog(
+                item = target,
+                onSave = { updated ->
+                    viewModel.saveInventoryItem(updated, activeActorCode) {
+                        onToast("Updated rates for ${updated.itemName}")
+                    }
+                    quickRateTarget = null
+                },
+                onDismiss = { quickRateTarget = null }
+            )
+        }
+    }
+}
+
+@Composable
+private fun GodownDisabledCard(isOwner: Boolean, onOpenModuleStudio: () -> Unit) {
+    val tokens = EventDeskTokens.current
+    GlassCard(cornerRadius = 18.dp, strong = true, contentPadding = PaddingValues(16.dp)) {
+        Text("Own Godown Stock is turned OFF", style = EventDeskTypography.titleLarge, color = StatusAmber)
+        Spacer(Modifier.height(6.dp))
+        Text(
+            text = "Your catalog data is safely preserved. Re-enable Own Godown Stock in Business Settings whenever needed, or manage Vendors for 100% rented workflows.",
+            style = EventDeskTypography.bodyMedium,
+            color = tokens.textMuted
+        )
+        if (isOwner) {
+            Spacer(Modifier.height(10.dp))
+            GoldPrimaryButton(text = "Open Business Settings", onClick = onOpenModuleStudio, modifier = Modifier.fillMaxWidth())
+        }
+    }
 }
 
 @Composable
 private fun InventoryItemEditorDialog(
     existing: InventoryMasterEntity?,
+    defaultStockType: StockType,
     isOwner: Boolean,
     onSave: (InventoryMasterEntity) -> Unit,
     onDismiss: () -> Unit
 ) {
     val tokens = EventDeskTokens.current
     var name by remember { mutableStateOf(existing?.itemName ?: "") }
+    var stockType by remember {
+        mutableStateOf(
+            runCatching { StockType.valueOf(existing?.stockType ?: defaultStockType.name) }
+                .getOrDefault(defaultStockType)
+        )
+    }
+    var trackingMode by remember {
+        mutableStateOf(
+            runCatching { TrackingMode.valueOf(existing?.trackingMode ?: TrackingMode.BULK_QUANTITY.name) }
+                .getOrDefault(TrackingMode.BULK_QUANTITY)
+        )
+    }
     var category by remember {
         mutableStateOf(
             runCatching { StockCategory.valueOf(existing?.category ?: StockCategory.FURNITURE.name) }
                 .getOrDefault(StockCategory.FURNITURE)
         )
     }
-    var catMenuOpen by remember { mutableStateOf(false) }
     var mode by remember {
         mutableStateOf(
             runCatching { OwnershipMode.valueOf(existing?.ownershipMode ?: OwnershipMode.HYBRID.name) }
@@ -508,23 +1091,36 @@ private fun InventoryItemEditorDialog(
     var totalOwn by remember { mutableStateOf((existing?.totalOwnQty ?: 0).toString()) }
     var repairQty by remember { mutableStateOf((existing?.underRepairQty ?: 0).toString()) }
     var writtenOff by remember { mutableStateOf((existing?.writtenOffQty ?: 0).toString()) }
+    var lowStockThreshold by remember { mutableStateOf((existing?.lowStockThreshold ?: 0).toString()) }
+    var estimatedLife by remember { mutableStateOf((existing?.estimatedLifeEvents ?: 0).toString()) }
     var rentRate by remember { mutableStateOf((existing?.defaultRentalRate ?: 0L).toString()) }
     var vendorPen by remember { mutableStateOf((existing?.vendorPenaltyRate ?: 0L).toString()) }
     var clientRec by remember { mutableStateOf((existing?.clientRecoveryRate ?: 0L).toString()) }
+    var costPrice by remember {
+        mutableStateOf(if ((existing?.purchaseCostPrice ?: 0.0) > 0.0) existing?.purchaseCostPrice?.toLong().toString() else "0")
+    }
+    var sellingRate by remember {
+        mutableStateOf(if ((existing?.clientSellingRate ?: 0.0) > 0.0) existing?.clientSellingRate?.toLong().toString() else "0")
+    }
     var notes by remember { mutableStateOf(existing?.notes ?: "") }
 
-    Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+    val isConsumable = stockType == StockType.ONE_TIME_CONSUMABLE
+
+    Dialog(
+        onDismissRequest = {},
+        properties = DialogProperties(dismissOnBackPress = false, dismissOnClickOutside = false, usePlatformDefaultWidth = false)
+    ) {
         GlassCard(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(horizontal = 16.dp)
-                .heightIn(max = 680.dp),
+                .heightIn(max = 700.dp),
             cornerRadius = 22.dp,
             strong = true,
             contentPadding = PaddingValues(18.dp)
         ) {
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                Text(if (existing == null) "Add Inventory Item" else "Edit Inventory Item", style = EventDeskTypography.headlineLarge, color = tokens.goldText)
+                Text(if (existing == null) "Add Stock Item" else "Edit Stock Item", style = EventDeskTypography.headlineLarge, color = tokens.goldText)
                 IconButton(onClick = onDismiss) { Icon(Icons.Rounded.Close, contentDescription = "Close", tint = tokens.textMuted) }
             }
 
@@ -536,6 +1132,15 @@ private fun InventoryItemEditorDialog(
             ) {
                 OutlinedTextField(value = name, onValueChange = { name = it }, label = { Text("Item Name") }, singleLine = true, modifier = Modifier.fillMaxWidth())
 
+                EventDeskDropdownField(
+                    label = "Stock Type",
+                    selectedText = stockType.label,
+                    options = StockType.entries,
+                    optionLabel = { it.label },
+                    onSelect = { stockType = it },
+                    testTag = "inventory_stock_type_dropdown"
+                )
+
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     EventDeskDropdownField(
                         label = "Category",
@@ -543,49 +1148,83 @@ private fun InventoryItemEditorDialog(
                         options = StockCategory.entries,
                         optionLabel = { it.label },
                         onSelect = { category = it },
-                        modifier = Modifier.weight(1.35f),
+                        modifier = Modifier.weight(1.3f),
                         testTag = "inventory_category_dropdown"
                     )
                     EventDeskDropdownField(
                         label = "Unit",
                         selectedText = unit,
-                        options = listOf("pcs", "set", "pair", "sqft", "roll", "box", "mtr", "kg"),
+                        options = listOf("pcs", "set", "pair", "sqft", "roll", "box", "pack", "mtr", "kg"),
                         optionLabel = { it },
                         onSelect = { unit = it },
-                        modifier = Modifier.weight(0.65f),
+                        modifier = Modifier.weight(0.7f),
                         testTag = "inventory_unit_dropdown"
                     )
                 }
 
-                LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    items(OwnershipMode.entries) { m ->
-                        SelectableMiniChip(label = m.label, selected = mode == m, onClick = { mode = m })
+                if (!isConsumable) {
+                    LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        items(OwnershipMode.entries) { m ->
+                            SelectableMiniChip(label = m.label, selected = mode == m, onClick = { mode = m })
+                        }
+                    }
+
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        EventDeskDropdownField(
+                            label = "Tracking Mode",
+                            selectedText = trackingMode.label,
+                            options = TrackingMode.entries,
+                            optionLabel = { it.label },
+                            onSelect = { trackingMode = it },
+                            modifier = Modifier.weight(1.2f),
+                            testTag = "inventory_tracking_mode_dropdown"
+                        )
+                        if (trackingMode == TrackingMode.BULK_QUANTITY) {
+                            OutlinedTextField(
+                                value = estimatedLife,
+                                onValueChange = { estimatedLife = it.filter(Char::isDigit) },
+                                label = { Text("Est. Life Events") },
+                                singleLine = true,
+                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                                modifier = Modifier.weight(0.8f)
+                            )
+                        }
                     }
                 }
 
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedTextField(value = totalOwn, onValueChange = { totalOwn = it.filter(Char::isDigit) }, label = { Text("Total Own") }, singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), modifier = Modifier.weight(1f))
-                    OutlinedTextField(value = repairQty, onValueChange = { repairQty = it.filter(Char::isDigit) }, label = { Text("Repair") }, singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), modifier = Modifier.weight(1f))
-                    OutlinedTextField(value = writtenOff, onValueChange = { writtenOff = it.filter(Char::isDigit) }, label = { Text("Written Off") }, singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), modifier = Modifier.weight(1f))
+                    OutlinedTextField(value = totalOwn, onValueChange = { totalOwn = it.filter(Char::isDigit) }, label = { Text(if (isConsumable) "In Stock Qty" else "Total Own") }, singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), modifier = Modifier.weight(1f))
+                    if (isConsumable) {
+                        OutlinedTextField(value = lowStockThreshold, onValueChange = { lowStockThreshold = it.filter(Char::isDigit) }, label = { Text("Low Alert Qty") }, singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), modifier = Modifier.weight(1f))
+                    } else {
+                        OutlinedTextField(value = repairQty, onValueChange = { repairQty = it.filter(Char::isDigit) }, label = { Text("Repair") }, singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), modifier = Modifier.weight(1f))
+                        OutlinedTextField(value = writtenOff, onValueChange = { writtenOff = it.filter(Char::isDigit) }, label = { Text("Lost") }, singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), modifier = Modifier.weight(1f))
+                    }
                 }
 
                 // STRICT RBAC: Rate inputs only visible/editable by Owner
                 if (isOwner) {
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        OutlinedTextField(value = rentRate, onValueChange = { rentRate = it.filter(Char::isDigit) }, label = { Text("Rent ₹") }, singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), modifier = Modifier.weight(1f))
-                        OutlinedTextField(value = vendorPen, onValueChange = { vendorPen = it.filter(Char::isDigit) }, label = { Text("V.Pen ₹") }, singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), modifier = Modifier.weight(1f))
-                        OutlinedTextField(value = clientRec, onValueChange = { clientRec = it.filter(Char::isDigit) }, label = { Text("C.Rec ₹") }, singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), modifier = Modifier.weight(1f))
+                    if (isConsumable) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            OutlinedTextField(value = costPrice, onValueChange = { costPrice = it.filter { ch -> ch.isDigit() || ch == '.' } }, label = { Text("Cost Price ₹") }, singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), modifier = Modifier.weight(1f))
+                            OutlinedTextField(value = sellingRate, onValueChange = { sellingRate = it.filter { ch -> ch.isDigit() || ch == '.' } }, label = { Text("Selling Rate ₹") }, singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), modifier = Modifier.weight(1f))
+                        }
+                    } else {
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            OutlinedTextField(value = rentRate, onValueChange = { rentRate = it.filter(Char::isDigit) }, label = { Text("Rent ₹") }, singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), modifier = Modifier.weight(1f))
+                            OutlinedTextField(value = vendorPen, onValueChange = { vendorPen = it.filter(Char::isDigit) }, label = { Text("V.Pen ₹") }, singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), modifier = Modifier.weight(1f))
+                            OutlinedTextField(value = clientRec, onValueChange = { clientRec = it.filter(Char::isDigit) }, label = { Text("C.Rec ₹") }, singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), modifier = Modifier.weight(1f))
+                        }
                     }
                 }
 
                 OutlinedTextField(value = notes, onValueChange = { notes = it }, label = { Text("Notes / Spec") }, modifier = Modifier.fillMaxWidth())
             }
 
-            Spacer(Modifier.height(12.dp))
-            GoldPrimaryButton(
-                text = "Save Item",
-                enabled = name.isNotBlank(),
-                onClick = {
+            EventDeskSheetActions(
+                primaryLabel = "Save Item",
+                primaryEnabled = name.isNotBlank(),
+                onPrimary = {
                     onSave(
                         InventoryMasterEntity(
                             id = existing?.id ?: "",
@@ -597,19 +1236,29 @@ private fun InventoryItemEditorDialog(
                             isDeleted = false,
                             itemName = name.trim(),
                             category = category.name,
-                            ownershipMode = mode.name,
+                            ownershipMode = if (isConsumable) OwnershipMode.OWN_ONLY.name else mode.name,
                             totalOwnQty = totalOwn.toIntOrNull() ?: 0,
-                            underRepairQty = repairQty.toIntOrNull() ?: 0,
-                            writtenOffQty = writtenOff.toIntOrNull() ?: 0,
-                            defaultRentalRate = if (isOwner) rentRate.toLongOrNull() ?: 0L else (existing?.defaultRentalRate ?: 0L),
-                            vendorPenaltyRate = if (isOwner) vendorPen.toLongOrNull() ?: 0L else (existing?.vendorPenaltyRate ?: 0L),
-                            clientRecoveryRate = if (isOwner) clientRec.toLongOrNull() ?: 0L else (existing?.clientRecoveryRate ?: 0L),
+                            underRepairQty = if (isConsumable) 0 else (repairQty.toIntOrNull() ?: 0),
+                            writtenOffQty = if (isConsumable) 0 else (writtenOff.toIntOrNull() ?: 0),
+                            defaultRentalRate = if (isOwner && !isConsumable) rentRate.toLongOrNull() ?: 0L else (existing?.defaultRentalRate ?: 0L),
+                            vendorPenaltyRate = if (isOwner && !isConsumable) vendorPen.toLongOrNull() ?: 0L else (existing?.vendorPenaltyRate ?: 0L),
+                            clientRecoveryRate = if (isOwner && !isConsumable) clientRec.toLongOrNull() ?: 0L else (existing?.clientRecoveryRate ?: 0L),
                             unit = unit.trim().ifBlank { "pcs" },
-                            notes = notes.trim()
+                            notes = notes.trim(),
+                            stockType = stockType.name,
+                            purchaseCostPrice = if (isOwner && isConsumable) costPrice.toDoubleOrNull() ?: 0.0 else (existing?.purchaseCostPrice ?: 0.0),
+                            clientSellingRate = if (isOwner && isConsumable) sellingRate.toDoubleOrNull() ?: 0.0 else (existing?.clientSellingRate ?: 0.0),
+                            lowStockThreshold = if (isConsumable) lowStockThreshold.toIntOrNull() ?: 0 else 0,
+                            trackingMode = if (isConsumable) TrackingMode.BULK_QUANTITY.name else trackingMode.name,
+                            totalEventsUsed = existing?.totalEventsUsed ?: 0,
+                            cumulativeDispatchedQty = existing?.cumulativeDispatchedQty ?: 0,
+                            estimatedLifeEvents = if (!isConsumable && trackingMode == TrackingMode.BULK_QUANTITY) estimatedLife.toIntOrNull() ?: 0 else 0,
+                            totalRevenueEarned = existing?.totalRevenueEarned ?: 0.0,
+                            lastAuditDate = existing?.lastAuditDate
                         )
                     )
                 },
-                modifier = Modifier.fillMaxWidth()
+                onCancel = onDismiss
             )
         }
     }
@@ -627,17 +1276,32 @@ private fun VendorEditorDialog(
     var category by remember { mutableStateOf(existing?.category ?: "Furniture & Tent") }
     var address by remember { mutableStateOf(existing?.address ?: "") }
     var creditDays by remember { mutableStateOf((existing?.defaultCreditDays ?: 7).toString()) }
+    var isBackup by remember { mutableStateOf(existing?.isBackupVendor ?: false) }
+    var backupForCategory by remember { mutableStateOf(existing?.backupForCategory ?: category) }
     var notes by remember { mutableStateOf(existing?.notes ?: "") }
 
-    Dialog(onDismissRequest = onDismiss) {
-        GlassCard(cornerRadius = 22.dp, strong = true, contentPadding = PaddingValues(18.dp)) {
+    Dialog(
+        onDismissRequest = {},
+        properties = DialogProperties(dismissOnBackPress = false, dismissOnClickOutside = false, usePlatformDefaultWidth = false)
+    ) {
+        GlassCard(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp)
+                .heightIn(max = 680.dp),
+            cornerRadius = 22.dp,
+            strong = true,
+            contentPadding = PaddingValues(18.dp)
+        ) {
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                 Text(if (existing == null) "Add Vendor" else "Edit Vendor", style = EventDeskTypography.headlineLarge, color = tokens.goldText)
                 IconButton(onClick = onDismiss) { Icon(Icons.Rounded.Close, contentDescription = "Close", tint = tokens.textMuted) }
             }
 
             Column(
-                modifier = Modifier.verticalScroll(rememberScrollState()),
+                modifier = Modifier
+                    .weight(1f, fill = false)
+                    .verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 OutlinedTextField(value = name, onValueChange = { name = it }, label = { Text("Vendor Name") }, singleLine = true, modifier = Modifier.fillMaxWidth())
@@ -646,7 +1310,7 @@ private fun VendorEditorDialog(
                     EventDeskDropdownField(
                         label = "Category",
                         selectedText = category,
-                        options = listOf("Furniture & Tent", "Sound & Lighting", "Catering & Crockery", "Floral & Decor", "Printing & Flex", "Travels & Fleet", "General Rental"),
+                        options = VENDOR_CATEGORIES,
                         optionLabel = { it },
                         onSelect = { category = it },
                         modifier = Modifier.weight(1.3f),
@@ -655,14 +1319,46 @@ private fun VendorEditorDialog(
                     OutlinedTextField(value = creditDays, onValueChange = { creditDays = it.filter(Char::isDigit) }, label = { Text("Credit Days") }, singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), modifier = Modifier.weight(0.7f))
                 }
                 OutlinedTextField(value = address, onValueChange = { address = it }, label = { Text("Address / Area") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+
+                Surface(
+                    shape = RoundedCornerShape(14.dp),
+                    color = tokens.glassFill,
+                    border = BorderStroke(1.dp, tokens.glassBorder),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 12.dp, vertical = 8.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text("Mark as Backup Vendor", style = EventDeskTypography.titleMedium, color = tokens.textPrimary)
+                            Text("Emergency standby option if main vendor delays", style = EventDeskTypography.labelSmall, color = tokens.textMuted)
+                        }
+                        Switch(checked = isBackup, onCheckedChange = { isBackup = it })
+                    }
+                }
+
+                if (isBackup) {
+                    EventDeskDropdownField(
+                        label = "Backup For Category",
+                        selectedText = backupForCategory,
+                        options = VENDOR_CATEGORIES,
+                        optionLabel = { it },
+                        onSelect = { backupForCategory = it },
+                        testTag = "vendor_backup_category_dropdown"
+                    )
+                }
+
                 OutlinedTextField(value = notes, onValueChange = { notes = it }, label = { Text("Notes") }, modifier = Modifier.fillMaxWidth())
             }
 
-            Spacer(Modifier.height(12.dp))
-            GoldPrimaryButton(
-                text = "Save Vendor",
-                enabled = name.isNotBlank(),
-                onClick = {
+            EventDeskSheetActions(
+                primaryLabel = "Save Vendor",
+                primaryEnabled = name.isNotBlank(),
+                onPrimary = {
                     onSave(
                         VendorEntity(
                             id = existing?.id ?: "",
@@ -677,11 +1373,16 @@ private fun VendorEditorDialog(
                             category = category.trim().ifBlank { "General Rental" },
                             address = address.trim(),
                             notes = notes.trim(),
-                            defaultCreditDays = creditDays.toIntOrNull() ?: 0
+                            defaultCreditDays = creditDays.toIntOrNull() ?: 0,
+                            isBackupVendor = isBackup,
+                            backupForCategory = if (isBackup) backupForCategory else null,
+                            reliabilityScore = existing?.reliabilityScore ?: 5.0,
+                            totalDealsCount = existing?.totalDealsCount ?: 0,
+                            totalFaultsCount = existing?.totalFaultsCount ?: 0
                         )
                     )
                 },
-                modifier = Modifier.fillMaxWidth()
+                onCancel = onDismiss
             )
         }
     }

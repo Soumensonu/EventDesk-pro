@@ -9,5 +9,5 @@ object CloudConfig {
     const val ENABLE_CLOUD_BACKEND: Boolean = false
     const val CLOUD_URL: String = ""
     const val CLOUD_API_KEY: String = ""
-    const val SYNC_SCHEMA_VERSION: Int = 7
+    const val SYNC_SCHEMA_VERSION: Int = 9
 }

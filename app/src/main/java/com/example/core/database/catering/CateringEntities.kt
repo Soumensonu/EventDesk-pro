@@ -212,3 +212,18 @@ data class CateringRulesEntity(
     val coalKgPerTandoorSession: Int,
     val chafingDishFuelGelPer2Hrs: Int
 )
+
+@Entity(tableName = "recipe_regions")
+data class RecipeRegionEntity(
+    @PrimaryKey val id: String,
+    val workspaceId: String,
+    val ownerBusinessId: String,
+    val updatedAt: Long,
+    val updatedBy: String,
+    val syncStatus: String,
+    val isDeleted: Boolean,
+    val regionName: String,
+    val isDefault: Boolean,
+    val isCustom: Boolean,
+    val sortOrder: Int
+)

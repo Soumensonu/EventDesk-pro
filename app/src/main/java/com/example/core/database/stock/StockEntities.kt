@@ -22,7 +22,18 @@ data class InventoryMasterEntity(
     val vendorPenaltyRate: Long,
     val clientRecoveryRate: Long,
     val unit: String, // pcs | set | ft | sqft | pair
-    val notes: String
+    val notes: String,
+    // Group 7: Dual Stock Type, Usage & Audit
+    val stockType: String = "RETURNABLE_ASSET", // RETURNABLE_ASSET | ONE_TIME_CONSUMABLE
+    val purchaseCostPrice: Double = 0.0,
+    val clientSellingRate: Double = 0.0,
+    val lowStockThreshold: Int = 0,
+    val trackingMode: String = "BULK_QUANTITY", // BULK_QUANTITY | SINGLE_ASSET
+    val totalEventsUsed: Int = 0,
+    val cumulativeDispatchedQty: Int = 0,
+    val estimatedLifeEvents: Int = 0,
+    val totalRevenueEarned: Double = 0.0,
+    val lastAuditDate: Long? = null
 )
 
 @Entity(tableName = "vendors")
@@ -39,7 +50,13 @@ data class VendorEntity(
     val category: String,
     val address: String,
     val notes: String,
-    val defaultCreditDays: Int
+    val defaultCreditDays: Int,
+    // Group 7: Vendor CRM
+    val isBackupVendor: Boolean = false,
+    val backupForCategory: String? = null,
+    val reliabilityScore: Double = 5.0,
+    val totalDealsCount: Int = 0,
+    val totalFaultsCount: Int = 0
 )
 
 @Entity(tableName = "event_stock_allocations")
@@ -116,4 +133,79 @@ data class ChallanItemEntity(
     val vendorPenaltyAmount: Long,
     val clientRecoveryAmount: Long,
     val settlementStatus: String // PENDING | PENALTY_APPLIED | REPLACED | WAIVED
+)
+
+@Entity(tableName = "stock_transactions")
+data class StockTransactionEntity(
+    @PrimaryKey val id: String,
+    val workspaceId: String,
+    val ownerBusinessId: String,
+    val updatedAt: Long,
+    val updatedBy: String,
+    val syncStatus: String,
+    val isDeleted: Boolean,
+    val inventoryItemId: String,
+    val transactionType: String, // PURCHASE_IN | CONSUMABLE_OUT | AUDIT_ADJUSTMENT_LOST | AUDIT_ADJUSTMENT_FOUND | SCRAP | DISPATCH_COUNT
+    val quantityDelta: Int,
+    val unitPrice: Double,
+    val supplierName: String,
+    val eventId: String?,
+    val note: String,
+    val timestamp: Long
+)
+
+@Entity(tableName = "vendor_catalog_items")
+data class VendorCatalogItemEntity(
+    @PrimaryKey val id: String,
+    val workspaceId: String,
+    val ownerBusinessId: String,
+    val updatedAt: Long,
+    val updatedBy: String,
+    val syncStatus: String,
+    val isDeleted: Boolean,
+    val vendorId: String,
+    val itemName: String,
+    val unit: String,
+    val currentRate: Double,
+    val currentRateDate: Long,
+    val previousRate: Double?,
+    val previousRateDate: Long?,
+    val notes: String
+)
+
+@Entity(tableName = "vendor_price_history")
+data class VendorPriceHistoryEntity(
+    @PrimaryKey val id: String,
+    val workspaceId: String,
+    val ownerBusinessId: String,
+    val updatedAt: Long,
+    val updatedBy: String,
+    val syncStatus: String,
+    val isDeleted: Boolean,
+    val vendorId: String,
+    val catalogItemId: String,
+    val itemName: String,
+    val rate: Double,
+    val effectiveDate: Long,
+    val eventId: String?,
+    val source: String, // MANUAL_UPDATE | EVENT_CHALLAN
+    val note: String
+)
+
+@Entity(tableName = "vendor_incidents")
+data class VendorIncidentEntity(
+    @PrimaryKey val id: String,
+    val workspaceId: String,
+    val ownerBusinessId: String,
+    val updatedAt: Long,
+    val updatedBy: String,
+    val syncStatus: String,
+    val isDeleted: Boolean,
+    val vendorId: String,
+    val eventId: String?,
+    val incidentType: String, // LATE_DELIVERY | SHORT_QUANTITY | DAMAGED_ITEM | LAST_MINUTE_CANCEL | RATE_DISPUTE | OTHER
+    val severity: String, // LOW | MEDIUM | HIGH
+    val description: String,
+    val photoUri: String?,
+    val incidentDate: Long
 )

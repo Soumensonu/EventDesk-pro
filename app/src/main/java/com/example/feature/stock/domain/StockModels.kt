@@ -82,9 +82,51 @@ data class DeadlineAlert(
     val hoursRemaining: Long
 )
 
+enum class StockType(val label: String) {
+    RETURNABLE_ASSET("Returnable Asset"),
+    ONE_TIME_CONSUMABLE("One-Time Item")
+}
+
+enum class TrackingMode(val label: String) {
+    BULK_QUANTITY("Bulk Quantity"),
+    SINGLE_ASSET("Single Asset")
+}
+
+enum class StockTransactionType(val label: String) {
+    PURCHASE_IN("Stock In (Purchase)"),
+    CONSUMABLE_OUT("Consumable Out"),
+    AUDIT_ADJUSTMENT_LOST("Audit Shortage"),
+    AUDIT_ADJUSTMENT_FOUND("Audit Found"),
+    SCRAP("Scrap / Write-Off"),
+    DISPATCH_COUNT("Event Dispatch")
+}
+
+enum class VendorIncidentType(val label: String) {
+    LATE_DELIVERY("Late Delivery"),
+    SHORT_QUANTITY("Short Quantity"),
+    DAMAGED_ITEM("Damaged Item"),
+    LAST_MINUTE_CANCEL("Last-Minute Cancel"),
+    RATE_DISPUTE("Rate Dispute"),
+    OTHER("Other")
+}
+
+enum class IncidentSeverity(val label: String, val penaltyWeight: Double) {
+    LOW("Low", 0.2),
+    MEDIUM("Medium", 0.5),
+    HIGH("High", 1.0)
+}
+
 fun formatStockDate(epochMs: Long): String {
     return try {
         SimpleDateFormat("dd MMM", Locale.ENGLISH).format(Date(epochMs))
+    } catch (_: Exception) {
+        "TBD"
+    }
+}
+
+fun formatStockFullDate(epochMs: Long): String {
+    return try {
+        SimpleDateFormat("dd MMM yyyy", Locale.ENGLISH).format(Date(epochMs))
     } catch (_: Exception) {
         "TBD"
     }

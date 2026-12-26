@@ -51,6 +51,7 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -123,11 +124,17 @@ fun GodownAndVendorScreen(
     onOpenVendorProfile: (String) -> Unit = {},
     onOpenMaintenance: (() -> Unit)? = null,
     onToast: (String) -> Unit,
+    vendorTabRequestToken: Int = 0,
     modifier: Modifier = Modifier
 ) {
     val tokens = EventDeskTokens.current
     var activeTab by remember(ownGodownGloballyEnabled) {
         mutableStateOf(if (ownGodownGloballyEnabled) StockHubTab.RETURNABLE else StockHubTab.VENDORS)
+    }
+    LaunchedEffect(vendorTabRequestToken) {
+        if (vendorTabRequestToken > 0) {
+            activeTab = StockHubTab.VENDORS
+        }
     }
     var checkDayOffset by remember { mutableIntStateOf(0) }
     var editingItem by remember { mutableStateOf<InventoryMasterEntity?>(null) }

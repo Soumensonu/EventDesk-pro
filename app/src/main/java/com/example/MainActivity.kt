@@ -4,6 +4,7 @@ import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.animation.AnimatedContent
@@ -18,12 +19,16 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.DrawerValue
+import androidx.compose.material3.ModalNavigationDrawer
 import androidx.compose.material3.Snackbar
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.rememberDrawerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -75,6 +80,8 @@ import com.example.features.events.EventsListScreen
 import com.example.features.settings.SettingsScreen
 import com.example.features.splash.SplashScreen
 import com.example.features.toggles.BusinessModuleStudioScreen
+import com.example.features.workspace.DrawerDestination
+import com.example.features.workspace.EventDeskDrawerSheet
 import com.example.features.workspace.EventDeskViewModel
 import com.example.features.workspace.FloatingGlassBottomNav
 import com.example.features.workspace.FloatingGlassTopBar
@@ -172,6 +179,9 @@ private fun EventDeskRoot(
     var maintenanceStartOnExpiry by remember { mutableStateOf(false) }
     var showClientsOverlay by remember { mutableStateOf(false) }
     var showReportsOverlay by remember { mutableStateOf(false) }
+    var vendorTabRequestToken by remember { mutableIntStateOf(0) }
+    val drawerState = rememberDrawerState(initialValue = DrawerValue.Closed)
+    val drawerScope = rememberCoroutineScope()
     val appContext = LocalContext.current
     val updateScope = rememberCoroutineScope()
     var availableUpdate by remember { mutableStateOf<AppReleaseInfo?>(null) }
@@ -246,18 +256,96 @@ private fun EventDeskRoot(
         }
     }
 
-    Box(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(tokens.backgroundBrush),
-        contentAlignment = Alignment.TopCenter
+    val activeDrawerDestination = when {
+        showReportsOverlay -> DrawerDestination.REPORTS_CENTER
+        showClientsOverlay -> DrawerDestination.CLIENT_DIRECTORY
+        showMaintenanceOverlay -> DrawerDestination.MAINTENANCE_SERVICE
+        selectedVendorProfileId != null -> DrawerDestination.VENDOR_DIRECTORY
+        showSyncHubSheet -> DrawerDestination.TEAM_SYNC_BACKUP
+        state.currentScreen == AppScreen.SETTINGS -> DrawerDestination.SETTINGS
+        state.currentScreen == AppScreen.MODULE_STUDIO -> DrawerDestination.ACTIVE_SERVICES
+        state.currentScreen == AppScreen.RECIPE_STUDIO -> DrawerDestination.RECIPE_STUDIO
+        state.activeBottomTab == BottomNavDestination.EVENTS -> DrawerDestination.EVENTS
+        state.activeBottomTab == BottomNavDestination.STOCK -> DrawerDestination.GODOWN_STOCK
+        state.activeBottomTab == BottomNavDestination.LEDGER -> DrawerDestination.LEDGER_APPROVALS
+        else -> DrawerDestination.CONTROL_ROOM
+    }
+
+    val drawerGesturesEnabled = state.currentScreen != AppScreen.SPLASH &&
+        !showSyncHubSheet &&
+        !showMaintenanceOverlay &&
+        !showClientsOverlay &&
+        !showReportsOverlay &&
+        selectedVendorProfileId == null
+
+    BackHandler(enabled = drawerState.isOpen) {
+        drawerScope.launch { drawerState.close() }
+    }
+
+    ModalNavigationDrawer(
+        drawerState = drawerState,
+        gesturesEnabled = drawerGesturesEnabled,
+        drawerContent = {
+            EventDeskDrawerSheet(
+                activeDestination = activeDrawerDestination,
+                workspaceCode = state.activeWorkspaceCode,
+                activeEventsCount = state.events.size,
+                clientDues = seasonFinance.totalClientDues,
+                pendingApprovalsCount = totalPendingPettyCash,
+                vehicleExpiryAlertsCount = opsState.complianceAlertCount(),
+                pendingSyncCount = state.pendingOutboxCount,
+                isOwner = state.isOwner,
+                privacyMasked = state.prefs.privacyMasked || !state.isOwner,
+                isDarkTheme = state.prefs.isDarkTheme,
+                onSelectDestination = { dest ->
+                    drawerScope.launch { drawerState.close() }
+                    showMaintenanceOverlay = false
+                    showClientsOverlay = false
+                    showReportsOverlay = false
+                    selectedVendorProfileId = null
+                    showSyncHubSheet = false
+                    when (dest) {
+                        DrawerDestination.CONTROL_ROOM -> viewModel.selectBottomTab(BottomNavDestination.HOME)
+                        DrawerDestination.EVENTS -> viewModel.selectBottomTab(BottomNavDestination.EVENTS)
+                        DrawerDestination.REPORTS_CENTER -> if (state.isOwner) showReportsOverlay = true
+                        DrawerDestination.GODOWN_STOCK -> viewModel.selectBottomTab(BottomNavDestination.STOCK)
+                        DrawerDestination.MAINTENANCE_SERVICE -> {
+                            maintenanceStartOnExpiry = false
+                            showMaintenanceOverlay = true
+                        }
+                        DrawerDestination.VENDOR_DIRECTORY -> {
+                            viewModel.selectBottomTab(BottomNavDestination.STOCK)
+                            vendorTabRequestToken++
+                        }
+                        DrawerDestination.CLIENT_DIRECTORY -> showClientsOverlay = true
+                        DrawerDestination.RECIPE_STUDIO -> viewModel.openRecipeStudio(state.currentScreen)
+                        DrawerDestination.LEDGER_APPROVALS -> if (state.isOwner) viewModel.selectBottomTab(BottomNavDestination.LEDGER)
+                        DrawerDestination.TEAM_SYNC_BACKUP -> showSyncHubSheet = true
+                        DrawerDestination.ACTIVE_SERVICES -> viewModel.openModuleStudio()
+                        DrawerDestination.SETTINGS -> viewModel.openSettings()
+                    }
+                },
+                onCreateNewEvent = {
+                    drawerScope.launch { drawerState.close() }
+                    viewModel.openCreateEventSheet(null)
+                },
+                onToggleTheme = viewModel::toggleTheme,
+                onCloseDrawer = { drawerScope.launch { drawerState.close() } }
+            )
+        }
     ) {
-        // Mobile-first centered app shell on large screens, edge-to-edge on phones
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .widthIn(max = 520.dp)
+                .background(tokens.backgroundBrush),
+            contentAlignment = Alignment.TopCenter
         ) {
+            // Mobile-first centered app shell on large screens, edge-to-edge on phones
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .widthIn(max = 520.dp)
+            ) {
             AnimatedContent(
                 targetState = state.currentScreen,
                 transitionSpec = { fadeIn() togetherWith fadeOut() },
@@ -282,7 +370,8 @@ private fun EventDeskRoot(
                                     onTogglePrivacy = viewModel::togglePrivacyEye,
                                     onOpenCalculator = { viewModel.setCalculatorVisible(true) },
                                     onToggleTheme = viewModel::toggleTheme,
-                                    onOpenSettings = viewModel::openSettings
+                                    onOpenSettings = viewModel::openSettings,
+                                    onOpenDrawer = { drawerScope.launch { drawerState.open() } }
                                 )
 
                                 Box(modifier = Modifier.weight(1f)) {
@@ -302,7 +391,8 @@ private fun EventDeskRoot(
                                                     maintenanceStartOnExpiry = false
                                                     showMaintenanceOverlay = true
                                                 },
-                                                onToast = viewModel::showToast
+                                                onToast = viewModel::showToast,
+                                                vendorTabRequestToken = vendorTabRequestToken
                                             )
                                             BottomNavDestination.EVENTS -> {
                                                 val assigned = listOfNotNull(state.supervisorAssignedEvent)
@@ -388,7 +478,8 @@ private fun EventDeskRoot(
                                                     maintenanceStartOnExpiry = false
                                                     showMaintenanceOverlay = true
                                                 },
-                                                onToast = viewModel::showToast
+                                                onToast = viewModel::showToast,
+                                                vendorTabRequestToken = vendorTabRequestToken
                                             )
                                             BottomNavDestination.LEDGER -> LedgerHubScreen(
                                                 state = state,
@@ -500,6 +591,8 @@ private fun EventDeskRoot(
                             state = state,
                             onBack = viewModel::navigateBackToMain,
                             onToggleTheme = viewModel::toggleTheme,
+                            onTogglePrivacy = viewModel::togglePrivacyEye,
+                            onOpenWorkspaceSwitcher = { viewModel.setWorkspaceSheetVisible(true) },
                             onOpenModuleStudio = viewModel::openModuleStudio,
                             onOpenRecipeStudio = { viewModel.openRecipeStudio(AppScreen.SETTINGS) },
                             onSelectUiLanguage = viewModel::setUiLanguage,
@@ -507,15 +600,29 @@ private fun EventDeskRoot(
                             onTriggerSync = viewModel::triggerSync,
                             onAddLibraryItem = viewModel::addMasterLibraryItem,
                             onResetLibrary = viewModel::resetMasterLibrary,
+                            onResetDefaultRecipes = {
+                                cateringViewModel.resetDefaultRecipes(state.activeWorkspaceCode) {
+                                    viewModel.showToast("Restored default Pan-India recipes")
+                                }
+                            },
                             onAddTeamMember = viewModel::addTeamMember,
                             onOpenSyncHub = { showSyncHubSheet = true },
                             onOpenMaintenance = {
                                 maintenanceStartOnExpiry = false
                                 showMaintenanceOverlay = true
                             },
+                            onOpenVendors = {
+                                viewModel.selectBottomTab(BottomNavDestination.STOCK)
+                                vendorTabRequestToken++
+                            },
                             onOpenClients = { showClientsOverlay = true },
                             onOpenReportsCenter = { showReportsOverlay = true },
                             isCheckingUpdates = isCheckingUpdates,
+                            activeEventsCount = state.events.size,
+                            stockItemsCount = stockState.inventory.size,
+                            vendorsCount = stockState.vendors.size,
+                            clientsCount = opsState.clientProfiles.size,
+                            recipesCount = cateringState.recipes.size,
                             onCheckForUpdates = {
                                 if (!isCheckingUpdates) {
                                     isCheckingUpdates = true
@@ -791,5 +898,6 @@ private fun EventDeskRoot(
                 )
             }
         }
+    }
     }
 }

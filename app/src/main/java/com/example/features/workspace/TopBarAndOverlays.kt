@@ -38,6 +38,7 @@ import androidx.compose.material.icons.rounded.Inventory2
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.LightMode
 import androidx.compose.material.icons.rounded.Lock
+import androidx.compose.material.icons.rounded.Menu
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Visibility
 import androidx.compose.material.icons.rounded.VisibilityOff
@@ -92,7 +93,8 @@ fun FloatingGlassTopBar(
     onTogglePrivacy: () -> Unit,
     onOpenCalculator: () -> Unit,
     onToggleTheme: () -> Unit,
-    onOpenSettings: () -> Unit
+    onOpenSettings: () -> Unit,
+    onOpenDrawer: () -> Unit = {}
 ) {
     val tokens = EventDeskTokens.current
     Surface(
@@ -108,9 +110,21 @@ fun FloatingGlassTopBar(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(start = 8.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
+                .padding(start = 2.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
+            IconButton(
+                onClick = onOpenDrawer,
+                modifier = Modifier.testTag("open_drawer_button")
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Menu,
+                    contentDescription = "Open navigation menu",
+                    tint = tokens.goldText,
+                    modifier = Modifier.size(22.dp)
+                )
+            }
+
             // Workspace Switcher Pill
             Surface(
                 onClick = onWorkspaceClick,

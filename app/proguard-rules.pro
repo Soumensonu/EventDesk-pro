@@ -75,3 +75,4 @@
 -keep class com.example.core.database.** { *; }
 -keep class com.example.core.db.** { *; }
 -keep class com.example.core.pdf.** { *; }
+-keep class com.example.core.update.** { *; }

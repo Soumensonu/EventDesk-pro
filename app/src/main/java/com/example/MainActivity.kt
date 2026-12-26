@@ -24,12 +24,17 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.launch
+import java.io.File
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.core.db.SeedData
@@ -37,6 +42,11 @@ import com.example.core.types.AppScreen
 import com.example.core.types.BottomNavDestination
 import com.example.core.types.ModuleId
 import com.example.core.types.UrgentActionItem
+import com.example.core.update.AppReleaseInfo
+import com.example.core.update.AppUpdateChecker
+import com.example.core.update.AppUpdateDialog
+import com.example.core.update.InstallLaunchResult
+import com.example.core.update.UpdateCheckResult
 import com.example.feature.catering.recipe.RecipeStudioScreen
 import com.example.feature.catering.ui.CateringDataState
 import com.example.feature.catering.ui.CateringViewModel
@@ -162,6 +172,16 @@ private fun EventDeskRoot(
     var maintenanceStartOnExpiry by remember { mutableStateOf(false) }
     var showClientsOverlay by remember { mutableStateOf(false) }
     var showReportsOverlay by remember { mutableStateOf(false) }
+    val appContext = LocalContext.current
+    val updateScope = rememberCoroutineScope()
+    var availableUpdate by remember { mutableStateOf<AppReleaseInfo?>(null) }
+    var isCheckingUpdates by remember { mutableStateOf(false) }
+    var isDownloadingUpdate by remember { mutableStateOf(false) }
+    var downloadedBytes by remember { mutableLongStateOf(0L) }
+    var totalDownloadBytes by remember { mutableLongStateOf(0L) }
+    var downloadedApkFile by remember { mutableStateOf<File?>(null) }
+    var awaitingInstallPermission by remember { mutableStateOf(false) }
+    var updateErrorMessage by remember { mutableStateOf<String?>(null) }
     val ownGodownEnabled = state.enabledGlobalModules.contains(ModuleId.GODOWN_STOCK)
     val seasonFinance = remember(state.events, financeState, cateringState, stockState, logisticsState) {
         financeState.seasonSummary(state.events, cateringState, stockState, logisticsState)
@@ -211,6 +231,19 @@ private fun EventDeskRoot(
         val uri = incomingImportUri ?: return@LaunchedEffect
         syncViewModel.handleIncomingUri(uri, SeedData.OWNER_BUSINESS_ID)
         onConsumeImportUri()
+    }
+
+    // Silent one-time OTA update check on app launch
+    LaunchedEffect(Unit) {
+        val result = AppUpdateChecker.checkForUpdates()
+        if (result is UpdateCheckResult.UpdateAvailable) {
+            availableUpdate = result.release
+            downloadedApkFile = null
+            downloadedBytes = 0L
+            totalDownloadBytes = result.release.apkSizeBytes
+            awaitingInstallPermission = false
+            updateErrorMessage = null
+        }
     }
 
     Box(
@@ -481,7 +514,33 @@ private fun EventDeskRoot(
                                 showMaintenanceOverlay = true
                             },
                             onOpenClients = { showClientsOverlay = true },
-                            onOpenReportsCenter = { showReportsOverlay = true }
+                            onOpenReportsCenter = { showReportsOverlay = true },
+                            isCheckingUpdates = isCheckingUpdates,
+                            onCheckForUpdates = {
+                                if (!isCheckingUpdates) {
+                                    isCheckingUpdates = true
+                                    updateScope.launch {
+                                        val result = AppUpdateChecker.checkForUpdates()
+                                        isCheckingUpdates = false
+                                        when (result) {
+                                            is UpdateCheckResult.UpdateAvailable -> {
+                                                availableUpdate = result.release
+                                                downloadedApkFile = null
+                                                downloadedBytes = 0L
+                                                totalDownloadBytes = result.release.apkSizeBytes
+                                                awaitingInstallPermission = false
+                                                updateErrorMessage = null
+                                            }
+                                            is UpdateCheckResult.UpToDate -> {
+                                                viewModel.showToast("EventDesk Pro is up to date (${result.currentVersion})")
+                                            }
+                                            is UpdateCheckResult.Error -> {
+                                                viewModel.showToast(result.message)
+                                            }
+                                        }
+                                    }
+                                }
+                            }
                         )
                     }
 
@@ -644,6 +703,76 @@ private fun EventDeskRoot(
                     shareLanguage = state.prefs.shareLanguage,
                     onToast = viewModel::showToast,
                     onBack = { showReportsOverlay = false }
+                )
+            }
+
+            availableUpdate?.let { release ->
+                AppUpdateDialog(
+                    release = release,
+                    isDownloading = isDownloadingUpdate,
+                    downloadedBytes = downloadedBytes,
+                    totalBytes = totalDownloadBytes,
+                    awaitingInstallPermission = awaitingInstallPermission,
+                    hasDownloadedApk = downloadedApkFile?.exists() == true,
+                    errorMessage = updateErrorMessage,
+                    onUpdateOrInstall = {
+                        val readyApk = downloadedApkFile
+                        if (readyApk != null && readyApk.exists()) {
+                            when (val launchResult = AppUpdateChecker.launchInstallerOrPermission(appContext, readyApk)) {
+                                InstallLaunchResult.LaunchedInstaller -> {
+                                    awaitingInstallPermission = false
+                                    updateErrorMessage = null
+                                }
+                                InstallLaunchResult.OpenedUnknownSourcesSettings -> {
+                                    awaitingInstallPermission = true
+                                    updateErrorMessage = null
+                                }
+                                is InstallLaunchResult.Failed -> {
+                                    updateErrorMessage = launchResult.message
+                                }
+                            }
+                        } else if (!isDownloadingUpdate) {
+                            isDownloadingUpdate = true
+                            downloadedBytes = 0L
+                            totalDownloadBytes = release.apkSizeBytes
+                            updateErrorMessage = null
+                            awaitingInstallPermission = false
+                            updateScope.launch {
+                                val downloadResult = AppUpdateChecker.downloadApk(
+                                    context = appContext,
+                                    release = release
+                                ) { done, total ->
+                                    downloadedBytes = done
+                                    if (total > 0L) totalDownloadBytes = total
+                                }
+                                isDownloadingUpdate = false
+                                downloadResult.onSuccess { file ->
+                                    downloadedApkFile = file
+                                    when (val launchResult = AppUpdateChecker.launchInstallerOrPermission(appContext, file)) {
+                                        InstallLaunchResult.LaunchedInstaller -> {
+                                            awaitingInstallPermission = false
+                                            updateErrorMessage = null
+                                        }
+                                        InstallLaunchResult.OpenedUnknownSourcesSettings -> {
+                                            awaitingInstallPermission = true
+                                            updateErrorMessage = null
+                                        }
+                                        is InstallLaunchResult.Failed -> {
+                                            updateErrorMessage = launchResult.message
+                                        }
+                                    }
+                                }.onFailure { err ->
+                                    updateErrorMessage = err.message ?: "Failed to download update. Please try again."
+                                }
+                            }
+                        }
+                    },
+                    onLater = {
+                        if (!isDownloadingUpdate) {
+                            availableUpdate = null
+                            updateErrorMessage = null
+                        }
+                    }
                 )
             }
 

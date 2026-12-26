@@ -48,42 +48,63 @@ jobs:
             yes | "$SDK_MANAGER" --licenses > /dev/null 2>&1 || true
           fi
 
-      - name: Generate ephemeral RSA 2048 release keystore (Zero-Secret)
+      - name: Decode permanent release keystore
         shell: bash
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          STORE_PASSWORD: ${{ secrets.STORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
         run: |
-          KEYSTORE_PATH="${{ github.workspace }}/my-upload-key.jks"
-          KEY_ALIAS="upload"
-          GEN_PASS="$(openssl rand -base64 24 | tr -dc 'A-Za-z0-9' | head -c 24)"
-          echo "::add-mask::${GEN_PASS}"
+          if [ -z "$KEYSTORE_BASE64" ]; then
+            echo "::error::Missing repository secret KEYSTORE_BASE64. Run the 'Generate Permanent Release Keystore' workflow once, then add KEYSTORE_BASE64, STORE_PASSWORD, KEY_ALIAS, and KEY_PASSWORD in GitHub Settings -> Secrets and variables -> Actions."
+            exit 1
+          fi
+          if [ -z "$STORE_PASSWORD" ] || [ -z "$KEY_PASSWORD" ]; then
+            echo "::error::Missing repository secret STORE_PASSWORD or KEY_PASSWORD. Ephemeral signing is disabled for production updates."
+            exit 1
+          fi
+
+          RESOLVED_ALIAS="${KEY_ALIAS:-eventdesk}"
+          KEYSTORE_PATH="${{ github.workspace }}/release.jks"
+          echo "::add-mask::${STORE_PASSWORD}"
+          echo "::add-mask::${KEY_PASSWORD}"
 
           rm -f "$KEYSTORE_PATH"
-          keytool -genkeypair \
-            -v \
-            -keystore "$KEYSTORE_PATH" \
-            -storetype JKS \
-            -keyalg RSA \
-            -keysize 2048 \
-            -validity 10000 \
-            -alias "$KEY_ALIAS" \
-            -storepass "$GEN_PASS" \
-            -keypass "$GEN_PASS" \
-            -dname "CN=EventDesk Pro, OU=Mobile Release, O=EventDesk Pro, L=Kolkata, S=WB, C=IN"
+          printf '%s' "$KEYSTORE_BASE64" | tr -d '\r\n ' | base64 --decode > "$KEYSTORE_PATH"
+
+          if [ ! -s "$KEYSTORE_PATH" ]; then
+            echo "::error::Decoded release.jks is empty. Verify KEYSTORE_BASE64 contains the complete Base64 string."
+            exit 1
+          fi
 
           echo "KEYSTORE_PATH=$KEYSTORE_PATH" >> "$GITHUB_ENV"
-          echo "STORE_PASSWORD=$GEN_PASS" >> "$GITHUB_ENV"
-          echo "KEY_PASSWORD=$GEN_PASS" >> "$GITHUB_ENV"
-          echo "KEYSTORE_FILE=$KEYSTORE_PATH" >> "$GITHUB_ENV"
-          echo "KEYSTORE_PASSWORD=$GEN_PASS" >> "$GITHUB_ENV"
-          echo "KEY_ALIAS=$KEY_ALIAS" >> "$GITHUB_ENV"
+          echo "STORE_PASSWORD=$STORE_PASSWORD" >> "$GITHUB_ENV"
+          echo "KEY_ALIAS=$RESOLVED_ALIAS" >> "$GITHUB_ENV"
+          echo "KEY_PASSWORD=$KEY_PASSWORD" >> "$GITHUB_ENV"
 
       - name: Build signed Release APK
         shell: bash
+        env:
+          APP_VERSION_CODE: ${{ github.run_number }}
+          APP_VERSION_NAME: 1.0.${{ github.run_number }}
         run: |
           if [ "${{ steps.wrapper.outputs.use_wrapper }}" = "true" ]; then
-            ./gradlew assembleRelease --no-daemon --stacktrace
+            ./gradlew assembleRelease \
+              -PappVersionCode="$APP_VERSION_CODE" \
+              -PappVersionName="$APP_VERSION_NAME" \
+              --no-daemon --stacktrace
           else
-            gradle assembleRelease --no-daemon --stacktrace
+            gradle assembleRelease \
+              -PappVersionCode="$APP_VERSION_CODE" \
+              -PappVersionName="$APP_VERSION_NAME" \
+              --no-daemon --stacktrace
           fi
+
+      - name: Clean up temporary keystore
+        if: always()
+        shell: bash
+        run: rm -f "${{ github.workspace }}/release.jks"
 
       - name: Rename built Release APK
         id: apk
@@ -94,7 +115,7 @@ jobs:
             echo "ERROR: No release APK found under app/build/outputs/apk/release"
             exit 1
           fi
-          OUT_NAME="EventDeskPro-Release-Build${{ github.run_number }}.apk"
+          OUT_NAME="EventDeskPro-Release-v1.0.${{ github.run_number }}.apk"
           cp "$APK_SOURCE" "$OUT_NAME"
           ls -lh "$OUT_NAME"
           echo "apk_name=$OUT_NAME" >> "$GITHUB_OUTPUT"
@@ -112,8 +133,9 @@ jobs:
           tag_name: v1.0.${{ github.run_number }}
           name: EventDesk Pro v1.0.${{ github.run_number }}
           body: |
-            Automated signed Release APK built from commit `${{ github.sha }}`.
-            Download **`${{ steps.apk.outputs.apk_name }}`** below to install directly on Android.
+            Signed Release APK (v1.0.${{ github.run_number }}, build `${{ github.run_number }}`) from commit `${{ github.sha }}`.
+            Download **`${{ steps.apk.outputs.apk_name }}`** below to install or update directly on Android.
           files: ${{ steps.apk.outputs.apk_name }}
+          make_latest: "true"
           draft: false
           prerelease: false

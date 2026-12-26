@@ -38,8 +38,10 @@ import androidx.compose.material.icons.rounded.LightMode
 import androidx.compose.material.icons.rounded.People
 import androidx.compose.material.icons.rounded.Restore
 import androidx.compose.material.icons.rounded.Sync
+import androidx.compose.material.icons.rounded.SystemUpdate
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material.icons.rounded.Wifi
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.OutlinedTextField
@@ -67,6 +69,7 @@ import com.example.core.i18n.AppLanguage
 import com.example.core.sync.CloudConfig
 import com.example.core.sync.SyncTransportType
 import com.example.core.types.AppRole
+import com.example.core.update.AppUpdateChecker
 import com.example.features.workspace.EventDeskUiState
 import com.example.ui.theme.EventDeskTokens
 import com.example.ui.theme.EventDeskTypography
@@ -96,7 +99,9 @@ fun SettingsScreen(
     onOpenSyncHub: () -> Unit = {},
     onOpenMaintenance: () -> Unit = {},
     onOpenClients: () -> Unit = {},
-    onOpenReportsCenter: () -> Unit = {}
+    onOpenReportsCenter: () -> Unit = {},
+    isCheckingUpdates: Boolean = false,
+    onCheckForUpdates: () -> Unit = {}
 ) {
     val tokens = EventDeskTokens.current
     var showLibraryDialog by remember { mutableStateOf(false) }
@@ -451,6 +456,66 @@ fun SettingsScreen(
                             )
                         }
                     )
+                }
+            }
+
+            // App Updates (GitHub Releases OTA)
+            item {
+                GlassCard(
+                    cornerRadius = 18.dp,
+                    goldBorder = false,
+                    onClick = { if (!isCheckingUpdates) onCheckForUpdates() },
+                    contentPadding = PaddingValues(16.dp),
+                    modifier = Modifier.testTag("settings_check_updates_card")
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(42.dp)
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(tokens.goldAccent.copy(alpha = 0.16f)),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            if (isCheckingUpdates) {
+                                CircularProgressIndicator(
+                                    modifier = Modifier.size(20.dp),
+                                    strokeWidth = 2.dp,
+                                    color = tokens.goldText
+                                )
+                            } else {
+                                Icon(
+                                    imageVector = Icons.Rounded.SystemUpdate,
+                                    contentDescription = "Check for updates",
+                                    tint = tokens.goldText
+                                )
+                            }
+                        }
+                        Spacer(Modifier.width(12.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "Check for Updates",
+                                style = EventDeskTypography.titleMedium,
+                                color = tokens.textPrimary
+                            )
+                            Text(
+                                text = if (isCheckingUpdates) {
+                                    "Checking latest release…"
+                                } else {
+                                    "Current version: ${AppUpdateChecker.currentVersionDisplay}"
+                                },
+                                style = EventDeskTypography.labelMedium,
+                                color = tokens.textMuted
+                            )
+                        }
+                        StatusPill(
+                            label = AppUpdateChecker.currentVersionDisplay,
+                            color = tokens.goldAccent,
+                            dotVisible = false
+                        )
+                    }
                 }
             }
 

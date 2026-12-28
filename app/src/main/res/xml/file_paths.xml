@@ -2,6 +2,14 @@
 <paths xmlns:android="http://schemas.android.com/apk/res/android">
     <cache-path name="pdf_challans" path="challans/" />
     <cache-path name="pdf_invoices" path="invoices/" />
+    <cache-path name="pdf_quotes" path="quotes/" />
+    <cache-path name="pdf_timelines" path="timelines/" />
+    <cache-path name="pdf_beos" path="beos/" />
+    <cache-path name="pdf_passes" path="passes/" />
+    <cache-path name="qr_labels" path="qr_labels/" />
+    <cache-path name="camera_tmp" path="camera_tmp/" />
     <cache-path name="evtsync_packs" path="sync_packs/" />
     <cache-path name="shared_cache" path="." />
+    <files-path name="proofs" path="proofs/" />
+    <files-path name="signatures" path="signatures/" />
 </paths>

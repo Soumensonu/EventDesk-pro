@@ -53,6 +53,7 @@ import androidx.compose.ui.window.DialogProperties
 import coil.compose.AsyncImage
 import com.example.core.database.ops.MaintenanceRecordEntity
 import com.example.core.database.ops.VehicleComplianceEntity
+import com.example.core.database.proof.ProofPhotoEntity
 import com.example.core.database.stock.InventoryMasterEntity
 import com.example.core.db.SeedData
 import com.example.core.types.SyncStatus
@@ -60,6 +61,8 @@ import com.example.ui.components.DiscardChangesDialog
 import com.example.ui.components.EventDeskDropdownField
 import com.example.ui.components.EventDeskSheetActions
 import com.example.ui.components.MoreDetailsSection
+import com.example.ui.components.PhotoProofSection
+import androidx.compose.foundation.layout.heightIn
 import com.example.ui.theme.EventDeskTokens
 import com.example.ui.theme.EventDeskTypography
 import com.example.ui.theme.GlassCard
@@ -384,7 +387,11 @@ fun LogMaintenanceFullDialog(
 fun CompleteMaintenanceDialog(
     record: MaintenanceRecordEntity,
     onConfirm: (actualCost: Double, billPhotoUri: String?, note: String) -> Unit,
-    onDismiss: () -> Unit
+    onDismiss: () -> Unit,
+    proofPhotos: List<ProofPhotoEntity> = emptyList(),
+    onCaptureProofPhoto: ((Uri, String) -> Unit)? = null,
+    onDeleteProofPhoto: ((ProofPhotoEntity) -> Unit)? = null,
+    onToast: (String) -> Unit = {}
 ) {
     val tokens = EventDeskTokens.current
     var costStr by remember {
@@ -401,7 +408,10 @@ fun CompleteMaintenanceDialog(
 
     Dialog(onDismissRequest = {}, properties = NON_DISMISS_DIALOG) {
         GlassCard(
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp)
+                .heightIn(max = 700.dp),
             cornerRadius = 22.dp,
             strong = true,
             contentPadding = PaddingValues(18.dp)
@@ -421,7 +431,12 @@ fun CompleteMaintenanceDialog(
             }
 
             Spacer(Modifier.height(10.dp))
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Column(
+                modifier = Modifier
+                    .weight(1f, fill = false)
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
                 Text(
                     text = if (record.inventoryItemId != null) {
                         "Linked stock (${record.quantity}) will unlock automatically and the final cost will be logged to Business Expenses."
@@ -457,6 +472,18 @@ fun CompleteMaintenanceDialog(
                     )
                     Spacer(Modifier.width(8.dp))
                     Text(if (photoUri != null) "Bill Photo Attached" else "Attach Final Bill Photo", color = tokens.textPrimary)
+                }
+
+                if (onCaptureProofPhoto != null) {
+                    PhotoProofSection(
+                        title = "Before / After Repair Proof",
+                        beforeLabel = "Before (Fault)",
+                        afterLabel = "After (Repaired)",
+                        photos = proofPhotos,
+                        onPhotoCaptured = onCaptureProofPhoto,
+                        onDeletePhoto = { onDeleteProofPhoto?.invoke(it) },
+                        onToast = onToast
+                    )
                 }
 
                 OutlinedTextField(

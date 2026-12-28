@@ -99,6 +99,7 @@ fun SettingsScreen(
     onOpenClients: () -> Unit = {},
     onOpenReportsCenter: () -> Unit = {},
     onOpenAiSettings: () -> Unit = {},
+    onReopenGuide: () -> Unit = {},
     aiReady: Boolean = false,
     isCheckingUpdates: Boolean = false,
     onCheckForUpdates: () -> Unit = {},
@@ -391,7 +392,21 @@ fun SettingsScreen(
                         )
                     }
 
-                    // 7. App Updates & About
+                    // 7. Help & Guide
+                    item {
+                        SettingsHubRowCard(
+                            icon = Icons.Rounded.AutoAwesome,
+                            iconTint = StatusEmerald,
+                            title = "Help & Guide",
+                            subtitle = "Show the 3-step Quick Start Guide on your home dashboard",
+                            badgeLabel = "GUIDE",
+                            badgeColor = StatusEmerald,
+                            testTag = "settings_hub_help_guide",
+                            onClick = onReopenGuide
+                        )
+                    }
+
+                    // 8. App Updates & About
                     item {
                         SettingsHubRowCard(
                             icon = Icons.Rounded.SystemUpdate,

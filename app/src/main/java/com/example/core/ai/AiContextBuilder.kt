@@ -4,9 +4,15 @@ import com.example.core.i18n.AppLanguage
 import com.example.feature.catering.ui.CateringDataState
 import com.example.feature.finance.domain.SeasonFinanceSummary
 import com.example.feature.finance.ui.FinanceDataState
+import com.example.feature.leads.LeadsDataState
 import com.example.feature.maintenance.OpsDataState
 import com.example.feature.maintenance.daysUntilEpoch
 import com.example.feature.stock.ui.StockDataState
+import com.example.feature.team.TeamDateUtils
+import com.example.feature.team.TeamPlanningDataState
+import com.example.feature.timeline.ScheduleDataState
+import com.example.core.database.events.CueStatus
+import com.example.core.database.events.TimelineTimeUtils
 import com.example.features.workspace.EventDeskUiState
 import org.json.JSONArray
 import org.json.JSONObject
@@ -77,6 +83,7 @@ object AiContextBuilder {
             13. ADD_EXPENSE (OWNER ONLY): eventId (or GLOBAL_OVERHEAD), partyName, category (PETTY_CASH_SPEND|VENDOR_PAYMENT|GROCERY_PURCHASE|MAINTENANCE_EXPENSE|MISC_EXPENSE), amount, paymentMode (CASH|UPI|BANK), referenceNote
             14. RECORD_PAYMENT (OWNER ONLY): eventId, partyName, amount, paymentMode (CASH|UPI|BANK), referenceNote
             15. DELETE_RECORD: targetType (EVENT|STOCK_ITEM|VENDOR|CLIENT|MAINTENANCE), targetId (or targetName), reason
+            16. CREATE_LEAD: clientName, phone, eventType (Wedding|Reception|Birthday|Corporate|Pooja / Religious|Other), preferredDate (yyyy-MM-dd), guestCount, venue, estimatedBudget, followUpDate (yyyy-MM-dd), source (WhatsApp|Phone Call|Referral|Walk-in|Social Media|Other), notes
 
             Supported stock units include: pcs, set, ft, sqft, pair, kg, gm, ltr, ml.
             When asked for a menu or grocery list, scale quantities realistically for the guest count using exact kg, gm, ltr, ml, and pcs units.
@@ -89,7 +96,11 @@ object AiContextBuilder {
         cateringState: CateringDataState,
         opsState: OpsDataState,
         financeState: FinanceDataState,
-        seasonFinance: SeasonFinanceSummary
+        seasonFinance: SeasonFinanceSummary,
+        teamState: TeamPlanningDataState? = null,
+        leadsState: LeadsDataState? = null,
+        scheduleState: ScheduleDataState? = null,
+        batch5State: com.example.feature.passes.Batch5DataState? = null
     ): String {
         val isOwner = state.isOwner
         val root = JSONObject()
@@ -156,6 +167,20 @@ object AiContextBuilder {
         root.put("stockItems", stockArr)
         root.put("activeStockClashes", stockState.activeClashesCount(cleaningBufferEnabled = true))
         root.put("overdueReturnAlerts", stockState.deadlinesAlertCount())
+
+        val kitsArr = JSONArray()
+        stockState.kits.take(25).forEach { kit ->
+            kitsArr.put(
+                JSONObject().apply {
+                    put("id", kit.id)
+                    put("name", kit.name)
+                    put("category", kit.category)
+                    put("itemCount", stockState.itemsForKit(kit.id).size)
+                }
+            )
+        }
+        root.put("stockKits", kitsArr)
+        root.put("qrPrefixNote", "Stock items use EDP:STK:<id> and Kits use EDP:KIT:<id>")
 
         // 3. Vendors (no payable dues for Supervisor)
         val vendorsArr = JSONArray()
@@ -248,7 +273,172 @@ object AiContextBuilder {
         }
         root.put("vehicleComplianceAlerts", complianceArr)
 
-        // 7. Finance & Reports (STRICTLY OWNER ONLY — completely omitted for Supervisor)
+        // 7. Team Planning & Crew Availability (pay rates strictly excluded for Supervisor)
+        if (teamState != null) {
+            val eventsById = state.events.associateBy { it.id }
+            val crewArr = JSONArray()
+            teamState.crewMembers.take(40).forEach { member ->
+                crewArr.put(
+                    JSONObject().apply {
+                        put("id", member.id)
+                        put("name", member.name)
+                        put("role", member.role)
+                        put("phone", member.phone)
+                        if (isOwner && member.defaultRate != null && member.defaultRate > 0.0) {
+                            put("payType", member.payType)
+                            put("defaultRate", member.defaultRate)
+                        }
+                    }
+                )
+            }
+            root.put("crewRoster", crewArr)
+
+            val todayIso = TeamDateUtils.todayIso()
+            val tomorrowIso = TeamDateUtils.offsetIso(1)
+            val upcomingDates = (0..6).map { TeamDateUtils.offsetIso(it) }
+            val conflictsArr = JSONArray()
+            upcomingDates.forEach { iso ->
+                teamState.conflictsForDate(iso, eventsById).forEach { conflict ->
+                    conflictsArr.put(
+                        JSONObject().apply {
+                            put("date", iso)
+                            put("crewName", conflict.crewName)
+                            put("overlappingEvents", JSONArray(conflict.eventNames))
+                        }
+                    )
+                }
+            }
+            root.put("teamConflictsNext7Days", conflictsArr)
+
+            val shiftsArr = JSONArray()
+            teamState.assignments.take(40).forEach { asg ->
+                val crewName = teamState.crewById(asg.crewMemberId)?.name ?: "Crew"
+                val evTitle = eventsById[asg.eventId]?.title ?: asg.eventId
+                shiftsArr.put(
+                    JSONObject().apply {
+                        put("date", asg.shiftDate)
+                        put("crewName", crewName)
+                        put("event", evTitle)
+                        put("role", asg.dutyRole)
+                        put("time", "${asg.startTime}-${asg.endTime}")
+                        put("status", asg.status)
+                        put("isTeamLeader", asg.isTeamLeader)
+                        if (isOwner && asg.agreedPay != null && asg.agreedPay > 0.0) {
+                            put("agreedPay", asg.agreedPay)
+                            put("advancePaid", asg.advancePaid)
+                        }
+                    }
+                )
+            }
+            root.put("crewShifts", shiftsArr)
+            root.put("todayIsoDate", todayIso)
+            root.put("tomorrowIsoDate", tomorrowIso)
+        }
+
+        // 8. Leads & Quotes Pipeline (budget amounts strictly excluded for Supervisor)
+        if (leadsState != null) {
+            val stageObj = JSONObject()
+            leadsState.stageCounts.forEach { (stage, cnt) -> stageObj.put(stage, cnt) }
+            val overdueArr = JSONArray()
+            leadsState.overdueFollowUps.take(25).forEach { l ->
+                overdueArr.put(
+                    JSONObject().apply {
+                        put("id", l.id)
+                        put("clientName", l.clientName)
+                        put("phone", l.phone)
+                        put("eventType", l.eventType)
+                        put("preferredDate", l.preferredDate ?: "")
+                        put("followUpDate", l.followUpDate ?: "")
+                        put("stage", l.stage)
+                        if (isOwner && l.estimatedBudget != null && l.estimatedBudget > 0.0) {
+                            put("estimatedBudget", l.estimatedBudget)
+                        }
+                    }
+                )
+            }
+            root.put(
+                "leadsPipeline",
+                JSONObject().apply {
+                    put("totalLeads", leadsState.leads.size)
+                    put("stageCounts", stageObj)
+                    put("overdueFollowUpsCount", leadsState.overdueFollowUps.size)
+                    put("overdueFollowUps", overdueArr)
+                }
+            )
+        }
+
+        // 8b. Multi-Day Functions & Auto-Shifting Timeline Cues (packageAmount strictly Owner only)
+        if (scheduleState != null) {
+            val eventsById = state.events.associateBy { it.id }
+            val subArr = JSONArray()
+            scheduleState.subEvents.take(35).forEach { sub ->
+                subArr.put(
+                    JSONObject().apply {
+                        put("event", eventsById[sub.parentEventId]?.title ?: sub.parentEventId)
+                        put("function", sub.title)
+                        put("date", sub.eventDate)
+                        put("time", "${sub.startTime}-${sub.endTime}")
+                        put("hall", sub.venueHall)
+                        if (sub.guestCount != null) put("guests", sub.guestCount)
+                        if (isOwner && sub.packageAmount != null && sub.packageAmount > 0.0) {
+                            put("packageAmount", sub.packageAmount)
+                        }
+                    }
+                )
+            }
+            val delayedArr = JSONArray()
+            scheduleState.cues.filter { it.status == CueStatus.DELAYED }.take(20).forEach { cue ->
+                delayedArr.put(
+                    JSONObject().apply {
+                        put("event", eventsById[cue.eventId]?.title ?: cue.eventId)
+                        put("cue", cue.title)
+                        put("time", TimelineTimeUtils.formatRange(cue.startTimeMinutes, cue.durationMinutes))
+                        put("team", cue.assignedVendorOrRole)
+                        put("status", cue.status)
+                    }
+                )
+            }
+            root.put(
+                "subEventsAndTimeline",
+                JSONObject().apply {
+                    put("totalFunctions", scheduleState.subEvents.size)
+                    put("totalTimelineCues", scheduleState.cues.size)
+                    put("delayedCuesCount", scheduleState.delayedCuesCount())
+                    put("functions", subArr)
+                    put("delayedCues", delayedArr)
+                }
+            )
+        }
+
+        // 8c. Fuel Consumption Totals (qty only for Supervisor) & Guest Check-In Counts
+        if (batch5State != null) {
+            val eventsById = state.events.associateBy { it.id }
+            val passBreakdown = JSONArray()
+            batch5State.guestPasses.groupBy { it.eventId }.forEach { (evId, list) ->
+                passBreakdown.put(
+                    JSONObject().apply {
+                        put("event", eventsById[evId]?.title ?: evId)
+                        put("totalPasses", list.size)
+                        put("checkedIn", list.count { it.isCheckedIn })
+                    }
+                )
+            }
+            root.put(
+                "fuelAndCheckInSummary",
+                JSONObject().apply {
+                    put("totalFuelLogs", batch5State.fuelLogs.size)
+                    put("totalNetFuelLiters", Math.round(batch5State.totalFuelConsumedLiters * 100.0) / 100.0)
+                    if (isOwner) {
+                        put("estimatedFuelCostInr", batch5State.totalEstimatedFuelCost.toLong())
+                    }
+                    put("totalGuestPasses", batch5State.guestPasses.size)
+                    put("totalCheckedIn", batch5State.guestPasses.count { it.isCheckedIn })
+                    put("passesByEvent", passBreakdown)
+                }
+            )
+        }
+
+        // 9. Finance & Reports (STRICTLY OWNER ONLY — completely omitted for Supervisor)
         if (isOwner) {
             root.put(
                 "financeSummary",

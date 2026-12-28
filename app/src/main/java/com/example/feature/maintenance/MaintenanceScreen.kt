@@ -59,9 +59,17 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
+import androidx.compose.material.icons.rounded.AddPhotoAlternate
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import com.example.core.database.ops.MaintenanceRecordEntity
 import com.example.core.database.ops.VehicleComplianceEntity
+import com.example.core.database.proof.ProofRefType
 import com.example.core.database.stock.InventoryMasterEntity
+import com.example.feature.proof.ProofDataState
+import com.example.feature.proof.ProofViewModel
+import com.example.ui.components.PhotoProofSection
 import com.example.ui.theme.CurrencyText
 import com.example.ui.theme.EventDeskTokens
 import com.example.ui.theme.EventDeskTypography
@@ -76,7 +84,8 @@ import kotlin.math.abs
 
 private enum class MaintenanceTab(val label: String) {
     REPAIRS("Service & Repairs"),
-    VEHICLE_EXPIRY("Vehicle Expiry")
+    VEHICLE_EXPIRY("Vehicle Expiry"),
+    FUEL_TRIPS("Fuel & Trips")
 }
 
 private val REPAIR_FILTER_CHIPS = listOf(
@@ -99,7 +108,12 @@ fun MaintenanceScreen(
     activeActorCode: String,
     initialTabIsExpiry: Boolean = false,
     onToast: (String) -> Unit,
-    onBack: () -> Unit
+    onBack: () -> Unit,
+    proofState: ProofDataState? = null,
+    proofViewModel: ProofViewModel? = null,
+    batch5State: com.example.feature.passes.Batch5DataState? = null,
+    batch5ViewModel: com.example.feature.passes.Batch5ViewModel? = null,
+    allEvents: List<com.example.core.types.EventRecord> = emptyList()
 ) {
     BackHandler { onBack() }
     val tokens = EventDeskTokens.current
@@ -114,6 +128,7 @@ fun MaintenanceScreen(
     var completingRecord by remember { mutableStateOf<MaintenanceRecordEntity?>(null) }
     var showComplianceDialog by remember { mutableStateOf(false) }
     var editingCompliance by remember { mutableStateOf<VehicleComplianceEntity?>(null) }
+    var photoProofTarget by remember { mutableStateOf<MaintenanceRecordEntity?>(null) }
 
     val filteredRecords = remember(opsState.maintenanceRecords, selectedCategory) {
         if (selectedCategory == null) opsState.maintenanceRecords
@@ -144,59 +159,74 @@ fun MaintenanceScreen(
             }
         }
 
-        LazyColumn(
-            modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(start = 14.dp, end = 14.dp, top = 6.dp, bottom = 96.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
+        // Fixed Sub-tab switcher so Fuel & Trips owns its own LazyColumn (no nested scrolling)
+        LazyRow(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 14.dp, vertical = 6.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            // Summary strip
-            item {
-                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    GlassCard(modifier = Modifier.weight(1f), cornerRadius = 16.dp, contentPadding = PaddingValues(12.dp)) {
-                        Text("In Service", style = EventDeskTypography.labelSmall, color = tokens.textMuted)
-                        Text("${opsState.inServiceCount}", style = EventDeskTypography.headlineLarge, color = StatusAmber)
-                    }
-                    GlassCard(modifier = Modifier.weight(1f), cornerRadius = 16.dp, contentPadding = PaddingValues(12.dp)) {
-                        Text("Due Soon", style = EventDeskTypography.labelSmall, color = tokens.textMuted)
-                        Text("${opsState.dueSoonMaintenanceCount() + expiryAlertCount}", style = EventDeskTypography.headlineLarge, color = if (expiryAlertCount > 0) StatusCrimson else tokens.textPrimary)
-                    }
-                    if (isOwner) {
-                        GlassCard(modifier = Modifier.weight(1.25f), cornerRadius = 16.dp, contentPadding = PaddingValues(12.dp)) {
-                            Text("This Month", style = EventDeskTypography.labelSmall, color = tokens.textMuted)
-                            CurrencyText(opsState.totalSpentThisMonth.toLong(), privacyMasked, EventDeskTypography.titleLarge, tokens.goldText)
+            items(MaintenanceTab.entries) { tab ->
+                val selected = activeTab == tab
+                val label = if (tab == MaintenanceTab.VEHICLE_EXPIRY && expiryAlertCount > 0) {
+                    "${tab.label} ($expiryAlertCount)"
+                } else tab.label
+                Surface(
+                    onClick = { activeTab = tab },
+                    shape = RoundedCornerShape(50),
+                    color = if (selected) tokens.goldAccent else tokens.chipFill,
+                    border = BorderStroke(1.dp, if (selected) tokens.goldAccent else tokens.subtleBorder),
+                    modifier = Modifier.minimumInteractiveComponentSize()
+                ) {
+                    Text(
+                        text = label,
+                        style = EventDeskTypography.labelLarge,
+                        color = if (selected) ObsidianBgTop else tokens.textPrimary,
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp)
+                    )
+                }
+            }
+        }
+
+        if (activeTab == MaintenanceTab.FUEL_TRIPS && batch5State != null && batch5ViewModel != null) {
+            FuelAndTripsSection(
+                logs = batch5State.fuelLogs,
+                allEvents = allEvents,
+                isOwner = isOwner,
+                privacyMasked = privacyMasked,
+                activeActorCode = activeActorCode,
+                batch5ViewModel = batch5ViewModel,
+                onToast = onToast
+            )
+        } else {
+            LazyColumn(
+                modifier = Modifier.fillMaxSize(),
+                contentPadding = PaddingValues(start = 14.dp, end = 14.dp, top = 6.dp, bottom = 112.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                // Summary strip
+                item {
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        GlassCard(modifier = Modifier.weight(1f), cornerRadius = 16.dp, contentPadding = PaddingValues(12.dp)) {
+                            Text("In Service", style = EventDeskTypography.labelSmall, color = tokens.textMuted)
+                            Text("${opsState.inServiceCount}", style = EventDeskTypography.headlineLarge, color = StatusAmber)
+                        }
+                        GlassCard(modifier = Modifier.weight(1f), cornerRadius = 16.dp, contentPadding = PaddingValues(12.dp)) {
+                            Text("Due Soon", style = EventDeskTypography.labelSmall, color = tokens.textMuted)
+                            Text("${opsState.dueSoonMaintenanceCount() + expiryAlertCount}", style = EventDeskTypography.headlineLarge, color = if (expiryAlertCount > 0) StatusCrimson else tokens.textPrimary)
+                        }
+                        if (isOwner) {
+                            GlassCard(modifier = Modifier.weight(1.25f), cornerRadius = 16.dp, contentPadding = PaddingValues(12.dp)) {
+                                Text("This Month", style = EventDeskTypography.labelSmall, color = tokens.textMuted)
+                                CurrencyText(opsState.totalSpentThisMonth.toLong(), privacyMasked, EventDeskTypography.titleLarge, tokens.goldText)
+                            }
                         }
                     }
                 }
-            }
 
-            // Sub-tab switcher
-            item {
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    MaintenanceTab.entries.forEach { tab ->
-                        val selected = activeTab == tab
-                        val label = if (tab == MaintenanceTab.VEHICLE_EXPIRY && expiryAlertCount > 0) {
-                            "${tab.label} ($expiryAlertCount)"
-                        } else tab.label
-                        Surface(
-                            onClick = { activeTab = tab },
-                            shape = RoundedCornerShape(50),
-                            color = if (selected) tokens.goldAccent else tokens.chipFill,
-                            border = BorderStroke(1.dp, if (selected) tokens.goldAccent else tokens.subtleBorder),
-                            modifier = Modifier.minimumInteractiveComponentSize()
-                        ) {
-                            Text(
-                                text = label,
-                                style = EventDeskTypography.labelLarge,
-                                color = if (selected) ObsidianBgTop else tokens.textPrimary,
-                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp)
-                            )
-                        }
-                    }
-                }
-            }
-
-            when (activeTab) {
-                MaintenanceTab.REPAIRS -> {
+                when (activeTab) {
+                    MaintenanceTab.FUEL_TRIPS -> Unit
+                    MaintenanceTab.REPAIRS -> {
                     item {
                         LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             items(REPAIR_FILTER_CHIPS) { (cat, label) ->
@@ -303,6 +333,36 @@ fun MaintenanceScreen(
                                     contentScale = ContentScale.Crop,
                                     modifier = Modifier.fillMaxWidth().height(110.dp).clip(RoundedCornerShape(12.dp))
                                 )
+                            }
+
+                            if (proofViewModel != null) {
+                                val maintPhotos = proofState?.photosFor(ProofRefType.MAINTENANCE, rec.id).orEmpty()
+                                Spacer(Modifier.height(8.dp))
+                                OutlinedButton(
+                                    onClick = { photoProofTarget = rec },
+                                    shape = RoundedCornerShape(12.dp),
+                                    border = BorderStroke(
+                                        1.dp,
+                                        if (maintPhotos.isNotEmpty()) StatusEmerald.copy(alpha = 0.55f) else tokens.glassBorder
+                                    ),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .minimumInteractiveComponentSize()
+                                        .testTag("maintenance_proof_photos_${rec.id}")
+                                ) {
+                                    Icon(
+                                        Icons.Rounded.AddPhotoAlternate,
+                                        contentDescription = null,
+                                        tint = if (maintPhotos.isNotEmpty()) StatusEmerald else tokens.goldText,
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                    Spacer(Modifier.width(6.dp))
+                                    Text(
+                                        text = if (maintPhotos.isEmpty()) "Before / After Repair Photos"
+                                        else "Repair Photos (${maintPhotos.size})",
+                                        color = if (maintPhotos.isNotEmpty()) StatusEmerald else tokens.textPrimary
+                                    )
+                                }
                             }
 
                             Spacer(Modifier.height(10.dp))
@@ -439,6 +499,7 @@ fun MaintenanceScreen(
                 }
             }
         }
+        }
     }
 
     if (showLogDialog) {
@@ -478,7 +539,30 @@ fun MaintenanceScreen(
                 }
                 completingRecord = null
             },
-            onDismiss = { completingRecord = null }
+            onDismiss = { completingRecord = null },
+            proofPhotos = proofState?.photosFor(ProofRefType.MAINTENANCE, rec.id).orEmpty(),
+            onCaptureProofPhoto = proofViewModel?.let { vm ->
+                { uri, phase ->
+                    vm.saveProofPhoto(
+                        sourceUri = uri,
+                        refType = ProofRefType.MAINTENANCE,
+                        refId = rec.id,
+                        phase = phase,
+                        caption = "${rec.itemName} ($phase)",
+                        actor = activeActorCode
+                    ) {
+                        onToast("Saved compressed $phase service photo")
+                    }
+                }
+            },
+            onDeleteProofPhoto = proofViewModel?.let { vm ->
+                { photo ->
+                    vm.deleteProofPhoto(photo.id, activeActorCode) {
+                        onToast("Service photo removed")
+                    }
+                }
+            },
+            onToast = onToast
         )
     }
 
@@ -497,5 +581,63 @@ fun MaintenanceScreen(
                 editingCompliance = null
             }
         )
+    }
+
+    photoProofTarget?.let { rec ->
+        if (proofViewModel != null) {
+            val photos = proofState?.photosFor(ProofRefType.MAINTENANCE, rec.id).orEmpty()
+            Dialog(
+                onDismissRequest = { photoProofTarget = null },
+                properties = DialogProperties(usePlatformDefaultWidth = false)
+            ) {
+                GlassCard(
+                    cornerRadius = 22.dp,
+                    strong = true,
+                    contentPadding = PaddingValues(16.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(rec.itemName, style = EventDeskTypography.titleLarge, color = tokens.goldText)
+                            Text("Before (Fault) & After (Repaired) Proof", style = EventDeskTypography.labelSmall, color = tokens.textMuted)
+                        }
+                        IconButton(onClick = { photoProofTarget = null }) {
+                            Icon(Icons.Rounded.Close, contentDescription = "Close", tint = tokens.textMuted)
+                        }
+                    }
+                    Spacer(Modifier.height(10.dp))
+                    PhotoProofSection(
+                        title = "Service Proof Photos",
+                        beforeLabel = "Before (Fault / Damage)",
+                        afterLabel = "After (Repaired / Done)",
+                        photos = photos,
+                        onPhotoCaptured = { uri, phase ->
+                            proofViewModel.saveProofPhoto(
+                                sourceUri = uri,
+                                refType = ProofRefType.MAINTENANCE,
+                                refId = rec.id,
+                                phase = phase,
+                                caption = "${rec.itemName} ($phase)",
+                                actor = activeActorCode
+                            ) {
+                                onToast("Saved compressed $phase service photo")
+                            }
+                        },
+                        onDeletePhoto = { photo ->
+                            proofViewModel.deleteProofPhoto(photo.id, activeActorCode) {
+                                onToast("Service photo removed")
+                            }
+                        },
+                        onToast = onToast
+                    )
+                }
+            }
+        }
     }
 }

@@ -29,9 +29,12 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AddPhotoAlternate
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Layers
 import androidx.compose.material.icons.rounded.PictureAsPdf
+import androidx.compose.material.icons.rounded.QrCodeScanner
 import androidx.compose.material.icons.rounded.RadioButtonUnchecked
 import androidx.compose.material.icons.rounded.WarningAmber
+import com.example.feature.stock.qr.QrScannerDialog
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -66,6 +69,8 @@ import androidx.compose.ui.unit.sp
 import com.example.ui.components.EventDeskDropdownField
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import com.example.core.database.proof.DocumentSignatureEntity
+import com.example.core.database.proof.ProofPhotoEntity
 import com.example.core.database.stock.ChallanEntity
 import com.example.core.database.stock.ChallanItemEntity
 import com.example.core.database.stock.EventStockAllocationEntity
@@ -521,6 +526,7 @@ fun CreateChallanDialog(
     ownGodownGloballyEnabled: Boolean,
     defaultSupervisor: String,
     defectPhotoPromptEnabled: Boolean,
+    stockState: StockDataState? = null,
     onCreate: (
         type: ChallanType,
         vendorId: String?,
@@ -550,8 +556,13 @@ fun CreateChallanDialog(
     var notes by remember { mutableStateOf("") }
     var proofPhotoUri by remember { mutableStateOf<String?>(null) }
 
+    var showKitMenu by remember { mutableStateOf(false) }
+    var showQrScanner by remember { mutableStateOf(false) }
+
     val selectedAllocIds = remember { mutableStateMapOf<String, Boolean>() }
     val customQtyMap = remember { mutableStateMapOf<String, String>() }
+    // Extra items added straight from Kits or QR scans (inventoryItemId -> (itemName, qtyText))
+    val extraQtyMap = remember { mutableStateMapOf<String, String>() }
 
     val photoPicker = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.PickVisualMedia()
@@ -687,6 +698,113 @@ fun CreateChallanDialog(
                     }
                 }
 
+                // 1-Tap Kit Dispatch & QR Scan Row
+                if (stockState != null) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Box(modifier = Modifier.weight(1f)) {
+                            OutlinedButton(
+                                onClick = { showKitMenu = true },
+                                enabled = stockState.kits.isNotEmpty(),
+                                shape = RoundedCornerShape(12.dp),
+                                border = BorderStroke(1.dp, tokens.goldAccent.copy(alpha = 0.6f)),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(48.dp)
+                                    .testTag("challan_add_kit_button")
+                            ) {
+                                Icon(Icons.Rounded.Layers, contentDescription = null, tint = tokens.goldText, modifier = Modifier.size(16.dp))
+                                Spacer(Modifier.width(5.dp))
+                                Text("+ Add Kit", color = tokens.goldText, fontWeight = FontWeight.SemiBold, maxLines = 1)
+                            }
+                            DropdownMenu(
+                                expanded = showKitMenu,
+                                onDismissRequest = { showKitMenu = false }
+                            ) {
+                                stockState.kits.forEach { kit ->
+                                    val kItems = stockState.itemsForKit(kit.id)
+                                    DropdownMenuItem(
+                                        text = { Text("${kit.name} (${kItems.size} items)") },
+                                        onClick = {
+                                            kItems.forEach { ki ->
+                                                val q = kotlin.math.ceil(ki.defaultQty).toInt().coerceAtLeast(1)
+                                                val matchingAlloc = relevantAllocations.firstOrNull { it.inventoryItemId == ki.stockItemId }
+                                                if (matchingAlloc != null) {
+                                                    selectedAllocIds[matchingAlloc.id] = true
+                                                    val cur = customQtyMap[matchingAlloc.id]?.toIntOrNull() ?: 0
+                                                    customQtyMap[matchingAlloc.id] = (cur + q).toString()
+                                                } else {
+                                                    val cur = extraQtyMap[ki.stockItemId]?.toIntOrNull() ?: 0
+                                                    extraQtyMap[ki.stockItemId] = (cur + q).toString()
+                                                }
+                                            }
+                                            showKitMenu = false
+                                        }
+                                    )
+                                }
+                            }
+                        }
+
+                        OutlinedButton(
+                            onClick = { showQrScanner = true },
+                            shape = RoundedCornerShape(12.dp),
+                            border = BorderStroke(1.dp, tokens.glassBorder),
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(48.dp)
+                                .testTag("challan_scan_qr_button")
+                        ) {
+                            Icon(Icons.Rounded.QrCodeScanner, contentDescription = null, tint = tokens.goldText, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(5.dp))
+                            Text("Scan QR", color = tokens.goldText, fontWeight = FontWeight.SemiBold, maxLines = 1)
+                        }
+                    }
+                }
+
+                // Extra items expanded from Kits or QR scans
+                if (extraQtyMap.isNotEmpty() && stockState != null) {
+                    Text("Added via Kit / QR (${extraQtyMap.size})", style = EventDeskTypography.labelMedium, color = StatusEmerald)
+                    extraQtyMap.keys.toList().forEach { invId ->
+                        val master = stockState.inventoryById(invId) ?: return@forEach
+                        val qtyStr = extraQtyMap[invId] ?: "1"
+                        val qtyNum = qtyStr.toIntOrNull() ?: 0
+                        val avail = (master.totalOwnQty - master.underRepairQty - master.writtenOffQty).coerceAtLeast(0)
+                        Surface(
+                            shape = RoundedCornerShape(12.dp),
+                            color = StatusEmerald.copy(alpha = 0.12f),
+                            border = BorderStroke(1.dp, if (selectedType.isOwn && qtyNum > avail) StatusAmber else StatusEmerald.copy(alpha = 0.5f)),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(master.itemName, style = EventDeskTypography.titleSmall, color = tokens.textPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    Text(
+                                        "Avail: $avail ${master.unit}" + if (selectedType.isOwn && qtyNum > avail) " • Shortage!" else "",
+                                        style = EventDeskTypography.labelSmall,
+                                        color = if (selectedType.isOwn && qtyNum > avail) StatusAmber else tokens.textMuted
+                                    )
+                                }
+                                OutlinedTextField(
+                                    value = qtyStr,
+                                    onValueChange = { extraQtyMap[invId] = it.filter(Char::isDigit).take(5) },
+                                    singleLine = true,
+                                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                                    modifier = Modifier.width(74.dp)
+                                )
+                                IconButton(onClick = { extraQtyMap.remove(invId) }) {
+                                    Icon(Icons.Rounded.Close, contentDescription = "Remove item", tint = tokens.textMuted, modifier = Modifier.size(18.dp))
+                                }
+                            }
+                        }
+                    }
+                }
+
                 Text("Select Items for Challan", style = EventDeskTypography.labelMedium, color = tokens.goldText)
                 relevantAllocations.forEach { alloc ->
                     val defaultQty = if (selectedType.isOwn) alloc.ownAllocatedQty.coerceAtLeast(1) else alloc.rentedQty.coerceAtLeast(1)
@@ -727,7 +845,7 @@ fun CreateChallanDialog(
             }
 
             Spacer(Modifier.height(14.dp))
-            val pickedItems = relevantAllocations.filter { selectedAllocIds[it.id] == true }.map { alloc ->
+            val allocPickedItems = relevantAllocations.filter { selectedAllocIds[it.id] == true }.map { alloc ->
                 val defaultQty = if (selectedType.isOwn) alloc.ownAllocatedQty.coerceAtLeast(1) else alloc.rentedQty.coerceAtLeast(1)
                 val qty = (customQtyMap[alloc.id]?.toIntOrNull() ?: defaultQty).coerceAtLeast(1)
                 ChallanItemEntity(
@@ -753,6 +871,36 @@ fun CreateChallanDialog(
                     settlementStatus = "PENDING"
                 )
             }
+            val extraPickedItems = if (stockState != null) {
+                extraQtyMap.entries.mapNotNull { (invId, qtyStr) ->
+                    val master = stockState.inventoryById(invId) ?: return@mapNotNull null
+                    val qty = (qtyStr.toIntOrNull() ?: 0).takeIf { it > 0 } ?: return@mapNotNull null
+                    ChallanItemEntity(
+                        id = "",
+                        workspaceId = SeedData.OWNER_WORKSPACE_ID,
+                        ownerBusinessId = SeedData.OWNER_BUSINESS_ID,
+                        updatedAt = System.currentTimeMillis(),
+                        updatedBy = "",
+                        syncStatus = SyncStatus.PENDING.name,
+                        isDeleted = false,
+                        challanId = "",
+                        allocationId = null,
+                        inventoryItemId = master.id,
+                        itemName = master.itemName,
+                        expectedQty = qty,
+                        goodQty = if (selectedType == ChallanType.VENDOR_IN) qty else 0,
+                        damagedQty = 0,
+                        missingQty = 0,
+                        preExistingDefectNote = "",
+                        damagePhotoUri = null,
+                        vendorPenaltyAmount = 0L,
+                        clientRecoveryAmount = 0L,
+                        settlementStatus = "PENDING"
+                    )
+                }
+            } else emptyList()
+            val pickedItems = allocPickedItems + extraPickedItems
+
             GoldPrimaryButton(
                 text = "Generate ${selectedType.badge} Challan",
                 enabled = pickedItems.isNotEmpty(),
@@ -779,6 +927,40 @@ fun CreateChallanDialog(
             )
         }
     }
+
+    if (showQrScanner && stockState != null) {
+        QrScannerDialog(
+            stockState = stockState,
+            title = "Scan Item or Kit for Challan",
+            pickerMode = true,
+            onDismiss = { showQrScanner = false },
+            onAddItemToChallan = { item, qty ->
+                val matchingAlloc = relevantAllocations.firstOrNull { it.inventoryItemId == item.id }
+                if (matchingAlloc != null) {
+                    selectedAllocIds[matchingAlloc.id] = true
+                    val cur = customQtyMap[matchingAlloc.id]?.toIntOrNull() ?: 0
+                    customQtyMap[matchingAlloc.id] = (cur + qty).toString()
+                } else {
+                    val cur = extraQtyMap[item.id]?.toIntOrNull() ?: 0
+                    extraQtyMap[item.id] = (cur + qty).toString()
+                }
+            },
+            onAddKitToChallan = { kit ->
+                stockState.itemsForKit(kit.id).forEach { ki ->
+                    val q = kotlin.math.ceil(ki.defaultQty).toInt().coerceAtLeast(1)
+                    val matchingAlloc = relevantAllocations.firstOrNull { it.inventoryItemId == ki.stockItemId }
+                    if (matchingAlloc != null) {
+                        selectedAllocIds[matchingAlloc.id] = true
+                        val cur = customQtyMap[matchingAlloc.id]?.toIntOrNull() ?: 0
+                        customQtyMap[matchingAlloc.id] = (cur + q).toString()
+                    } else {
+                        val cur = extraQtyMap[ki.stockItemId]?.toIntOrNull() ?: 0
+                        extraQtyMap[ki.stockItemId] = (cur + q).toString()
+                    }
+                }
+            }
+        )
+    }
 }
 
 @Composable
@@ -798,7 +980,8 @@ fun MatchReturnDamageDialog(
         applyClientRecovery: Boolean,
         writeOffMissingOwn: Boolean
     ) -> Unit,
-    onDismiss: () -> Unit
+    onDismiss: () -> Unit,
+    onOpenSignAndProof: (() -> Unit)? = null
 ) {
     val tokens = EventDeskTokens.current
     val isOwn = runCatching { ChallanType.valueOf(challan.challanType).isOwn }.getOrDefault(false)
@@ -926,6 +1109,24 @@ fun MatchReturnDamageDialog(
                     }
                 }
 
+                if (onOpenSignAndProof != null) {
+                    OutlinedButton(
+                        onClick = onOpenSignAndProof,
+                        shape = RoundedCornerShape(12.dp),
+                        border = BorderStroke(1.dp, tokens.goldAccent.copy(alpha = 0.6f)),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .minimumInteractiveComponentSize()
+                            .testTag("match_return_open_sign_proof_btn")
+                    ) {
+                        Text(
+                            text = "Open Signatures & Before/After Photos",
+                            color = tokens.goldText,
+                            style = EventDeskTypography.labelMedium.copy(fontWeight = FontWeight.Bold)
+                        )
+                    }
+                }
+
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
@@ -1002,6 +1203,8 @@ fun PdfLanguagePickerDialog(
     challan: ChallanEntity,
     items: List<ChallanItemEntity>,
     defaultLanguage: AppLanguage,
+    signatures: List<DocumentSignatureEntity> = emptyList(),
+    proofPhotos: List<ProofPhotoEntity> = emptyList(),
     onShared: (String) -> Unit,
     onDismiss: () -> Unit
 ) {
@@ -1076,7 +1279,9 @@ fun PdfLanguagePickerDialog(
                                         venue = event.venue,
                                         challan = challan,
                                         items = items,
-                                        language = selectedLang
+                                        language = selectedLang,
+                                        signatures = signatures,
+                                        proofPhotos = proofPhotos
                                     )
                                 }
                                 ChallanPdfGenerator.sharePdf(context, file, "${challan.challanNumber} - ${event.title}")

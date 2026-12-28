@@ -38,6 +38,7 @@ import androidx.compose.material.icons.rounded.Inventory2
 import androidx.compose.material.icons.rounded.LightMode
 import androidx.compose.material.icons.rounded.MenuBook
 import androidx.compose.material.icons.rounded.People
+import androidx.compose.material.icons.rounded.RequestQuote
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Storefront
 import androidx.compose.material.icons.rounded.Sync
@@ -74,6 +75,7 @@ import com.example.ui.theme.StatusEmerald
 enum class DrawerDestination {
     CONTROL_ROOM,
     EVENTS,
+    LEADS_QUOTES,
     TEAM_PLANNING,
     RECIPE_STUDIO,
     GODOWN_STOCK,
@@ -109,6 +111,7 @@ fun EventDeskDrawerSheet(
     pendingApprovalsCount: Int,
     vehicleExpiryAlertsCount: Int,
     pendingSyncCount: Int,
+    overdueFollowUpsCount: Int = 0,
     isOwner: Boolean,
     privacyMasked: Boolean,
     isDarkTheme: Boolean,
@@ -139,12 +142,18 @@ fun EventDeskDrawerSheet(
             testTag = "drawer_events"
         ),
         DrawerNavItemData(
+            destination = DrawerDestination.LEADS_QUOTES,
+            label = "Leads & Quotes",
+            subtitle = "Inquiries, 3-tier quotes & follow-ups",
+            icon = Icons.Rounded.RequestQuote,
+            badgeCount = overdueFollowUpsCount,
+            testTag = "drawer_leads_quotes"
+        ),
+        DrawerNavItemData(
             destination = DrawerDestination.TEAM_PLANNING,
             label = "Team Planning",
-            subtitle = "Shift roster & task assignments",
+            subtitle = "Crew roster, shifts & duty sheets",
             icon = Icons.Rounded.Groups,
-            pillLabel = "SOON",
-            pillColor = StatusAmber,
             testTag = "drawer_team_planning"
         ),
         DrawerNavItemData(

@@ -89,8 +89,11 @@ import com.example.feature.finance.ui.FinanceDataState
 import com.example.feature.finance.ui.FinanceViewModel
 import com.example.feature.maintenance.OpsDataState
 import com.example.feature.maintenance.OpsViewModel
+import com.example.feature.leads.LeadsDataState
+import com.example.feature.leads.LeadsViewModel
 import com.example.feature.stock.ui.StockDataState
 import com.example.feature.stock.ui.StockViewModel
+import com.example.feature.team.TeamPlanningDataState
 import com.example.features.workspace.EventDeskUiState
 import com.example.features.workspace.EventDeskViewModel
 import com.example.ui.theme.EventDeskTokens
@@ -118,6 +121,11 @@ fun EventDeskAiAssistantScreen(
     cateringViewModel: CateringViewModel,
     opsViewModel: OpsViewModel,
     financeViewModel: FinanceViewModel,
+    teamState: TeamPlanningDataState? = null,
+    leadsState: LeadsDataState? = null,
+    leadsViewModel: LeadsViewModel? = null,
+    scheduleState: com.example.feature.timeline.ScheduleDataState? = null,
+    batch5State: com.example.feature.passes.Batch5DataState? = null,
     onOpenAiSettings: () -> Unit,
     onBack: () -> Unit,
     onToast: (String) -> Unit
@@ -192,7 +200,8 @@ fun EventDeskAiAssistantScreen(
             stockViewModel = stockViewModel,
             cateringViewModel = cateringViewModel,
             opsViewModel = opsViewModel,
-            financeViewModel = financeViewModel
+            financeViewModel = financeViewModel,
+            leadsViewModel = leadsViewModel
         ) { success, msg ->
             updateActionState(
                 messageId = messageId,
@@ -249,7 +258,11 @@ fun EventDeskAiAssistantScreen(
             cateringState = cateringState,
             opsState = opsState,
             financeState = financeState,
-            seasonFinance = seasonFinance
+            seasonFinance = seasonFinance,
+            teamState = teamState,
+            leadsState = leadsState,
+            scheduleState = scheduleState,
+            batch5State = batch5State
         )
 
         scope.launch {

@@ -378,4 +378,73 @@ object StockSeedData {
         )
         return challans to items
     }
+
+    fun starterKits(now: Long = System.currentTimeMillis()): Pair<List<StockKitEntity>, List<StockKitItemEntity>> {
+        val kits = listOf(
+            StockKitEntity(
+                id = "kit_buffet_setup",
+                workspaceId = WS,
+                ownerBusinessId = BIZ,
+                updatedAt = now,
+                updatedBy = BIZ,
+                syncStatus = SyncStatus.SYNCED.name,
+                isDeleted = false,
+                name = "Buffet Setup Kit",
+                category = StockCategory.CROCKERY_UTENSILS.name,
+                description = "Standard 100-guest royal buffet counter bundle with warmers, plates & fuel cans",
+                isActive = true
+            ),
+            StockKitEntity(
+                id = "kit_dj_light",
+                workspaceId = WS,
+                ownerBusinessId = BIZ,
+                updatedAt = now,
+                updatedBy = BIZ,
+                syncStatus = SyncStatus.SYNCED.name,
+                isDeleted = false,
+                name = "DJ & Stage Light Kit",
+                category = StockCategory.LIGHTING_SOUND.name,
+                description = "Compact stage lighting arch rig with par cans, truss & carpet bonding tape",
+                isActive = true
+            )
+        )
+        val items = listOf(
+            StockKitItemEntity(
+                id = "ki_buf_1", workspaceId = WS, ownerBusinessId = BIZ, updatedAt = now, updatedBy = BIZ,
+                syncStatus = SyncStatus.SYNCED.name, isDeleted = false,
+                kitId = "kit_buffet_setup", stockItemId = "inv_chafing_dish", defaultQty = 6.0, notes = "Main course warmers"
+            ),
+            StockKitItemEntity(
+                id = "ki_buf_2", workspaceId = WS, ownerBusinessId = BIZ, updatedAt = now, updatedBy = BIZ,
+                syncStatus = SyncStatus.SYNCED.name, isDeleted = false,
+                kitId = "kit_buffet_setup", stockItemId = "inv_bone_china", defaultQty = 120.0, notes = "20% buffer included"
+            ),
+            StockKitItemEntity(
+                id = "ki_buf_3", workspaceId = WS, ownerBusinessId = BIZ, updatedAt = now, updatedBy = BIZ,
+                syncStatus = SyncStatus.SYNCED.name, isDeleted = false,
+                kitId = "kit_buffet_setup", stockItemId = "inv_cons_fuel_gel", defaultQty = 12.0, notes = "2 cans per chafing dish"
+            ),
+            StockKitItemEntity(
+                id = "ki_buf_4", workspaceId = WS, ownerBusinessId = BIZ, updatedAt = now, updatedBy = BIZ,
+                syncStatus = SyncStatus.SYNCED.name, isDeleted = false,
+                kitId = "kit_buffet_setup", stockItemId = "inv_cons_napkin", defaultQty = 4.0, notes = "Counter dispenser packs"
+            ),
+            StockKitItemEntity(
+                id = "ki_dj_1", workspaceId = WS, ownerBusinessId = BIZ, updatedAt = now, updatedBy = BIZ,
+                syncStatus = SyncStatus.SYNCED.name, isDeleted = false,
+                kitId = "kit_dj_light", stockItemId = "inv_par_light", defaultQty = 12.0, notes = "Warm RGBW stage wash"
+            ),
+            StockKitItemEntity(
+                id = "ki_dj_2", workspaceId = WS, ownerBusinessId = BIZ, updatedAt = now, updatedBy = BIZ,
+                syncStatus = SyncStatus.SYNCED.name, isDeleted = false,
+                kitId = "kit_dj_light", stockItemId = "inv_marquee_truss", defaultQty = 40.0, notes = "Goalpost lighting arch"
+            ),
+            StockKitItemEntity(
+                id = "ki_dj_3", workspaceId = WS, ownerBusinessId = BIZ, updatedAt = now, updatedBy = BIZ,
+                syncStatus = SyncStatus.SYNCED.name, isDeleted = false,
+                kitId = "kit_dj_light", stockItemId = "inv_cons_carpet_tape", defaultQty = 2.0, notes = "Cable & edge bonding"
+            )
+        )
+        return kits to items
+    }
 }

@@ -73,7 +73,9 @@ fun EventFinanceTabScreen(
     cateringState: CateringDataState,
     stockState: StockDataState,
     logisticsState: LogisticsDataState,
-    onToast: (String) -> Unit
+    onToast: (String) -> Unit,
+    invoiceSignatures: List<com.example.core.database.proof.DocumentSignatureEntity> = emptyList(),
+    subEvents: List<com.example.core.database.events.SubEventEntity> = emptyList()
 ) {
     val tokens = EventDeskTokens.current
     val context = LocalContext.current
@@ -152,7 +154,8 @@ fun EventFinanceTabScreen(
                                 onClick = {
                                     val file = InvoicePdfGenerator.generatePdf(
                                         context, businessName, businessId, event.title, event.venue,
-                                        FinanceDocType.QUOTATION, snapshot, quotation, slabs, shareLanguage
+                                        FinanceDocType.QUOTATION, snapshot, quotation, slabs, shareLanguage,
+                                        signatures = invoiceSignatures
                                     )
                                     InvoicePdfGenerator.sharePdf(context, file, "Client Quotation (${shareLanguage.englishName})")
                                     onToast("Generated ${shareLanguage.englishName} Quotation PDF")
@@ -165,13 +168,44 @@ fun EventFinanceTabScreen(
                                 onClick = {
                                     val file = InvoicePdfGenerator.generatePdf(
                                         context, businessName, businessId, event.title, event.venue,
-                                        FinanceDocType.FINAL_INVOICE, snapshot, quotation, slabs, shareLanguage
+                                        FinanceDocType.FINAL_INVOICE, snapshot, quotation, slabs, shareLanguage,
+                                        signatures = invoiceSignatures
                                     )
                                     InvoicePdfGenerator.sharePdf(context, file, "Final Invoice (${shareLanguage.englishName})")
                                     onToast("Generated ${shareLanguage.englishName} Invoice PDF")
                                 },
                                 modifier = Modifier.weight(1f),
                                 leadingContent = { Icon(Icons.Rounded.ReceiptLong, contentDescription = null, tint = Color(0xFF0B0F1A), modifier = Modifier.size(18.dp)) }
+                            )
+                        }
+                        if (subEvents.isNotEmpty()) {
+                            Spacer(Modifier.height(8.dp))
+                            val subTotal = subEvents.sumOf { (it.packageAmount ?: 0.0).toLong() }
+                            BillLine("Sub-Events / Functions (${subEvents.size})", subTotal, privacyMasked)
+                            Spacer(Modifier.height(6.dp))
+                            GoldPrimaryButton(
+                                text = "Consolidated Invoice PDF",
+                                onClick = {
+                                    val file = InvoicePdfGenerator.generateConsolidatedInvoicePdf(
+                                        context = context,
+                                        businessName = businessName,
+                                        businessId = businessId,
+                                        eventTitle = event.title,
+                                        venue = event.venue,
+                                        dateRange = "${event.startDate} – ${event.endDate}",
+                                        snapshot = snapshot,
+                                        quotation = quotation,
+                                        subEvents = subEvents,
+                                        language = shareLanguage,
+                                        signatures = invoiceSignatures
+                                    )
+                                    InvoicePdfGenerator.sharePdf(context, file, "Consolidated Invoice (${shareLanguage.englishName})")
+                                    onToast("Generated Consolidated Invoice PDF (${subEvents.size} functions)")
+                                },
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .testTag("finance_consolidated_invoice_button"),
+                                leadingContent = { Icon(Icons.Rounded.PictureAsPdf, contentDescription = null, tint = Color(0xFF0B0F1A), modifier = Modifier.size(18.dp)) }
                             )
                         }
                     }

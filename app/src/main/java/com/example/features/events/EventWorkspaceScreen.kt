@@ -81,6 +81,18 @@ import com.example.feature.printing.PrintingBrandingTabScreen
 import com.example.feature.stock.ui.EventStockChallanTabScreen
 import com.example.feature.stock.ui.StockDataState
 import com.example.feature.stock.ui.StockViewModel
+import com.example.core.database.proof.SignatureRefType
+import com.example.feature.proof.ProofDataState
+import com.example.feature.proof.ProofViewModel
+import com.example.core.pdf.BeoPdfGenerator
+import com.example.core.pdf.InvoicePdfGenerator
+import com.example.feature.team.EventTeamTabScreen
+import com.example.feature.team.TeamPlanningDataState
+import com.example.feature.team.TeamPlanningViewModel
+import com.example.feature.timeline.EventFunctionsTab
+import com.example.feature.timeline.EventTimelineTab
+import com.example.feature.timeline.ScheduleDataState
+import com.example.feature.timeline.ScheduleViewModel
 import com.example.features.toggles.SubFeatureDrawerSheet
 import com.example.ui.theme.CurrencyText
 import com.example.ui.theme.EventDeskTokens
@@ -103,6 +115,14 @@ fun EventWorkspaceScreen(
     logisticsViewModel: LogisticsViewModel,
     financeState: FinanceDataState? = null,
     financeViewModel: FinanceViewModel? = null,
+    teamState: TeamPlanningDataState? = null,
+    teamViewModel: TeamPlanningViewModel? = null,
+    proofState: ProofDataState? = null,
+    proofViewModel: ProofViewModel? = null,
+    scheduleState: ScheduleDataState? = null,
+    scheduleViewModel: ScheduleViewModel? = null,
+    batch5State: com.example.feature.passes.Batch5DataState? = null,
+    batch5ViewModel: com.example.feature.passes.Batch5ViewModel? = null,
     masterLibrary: List<MasterLibraryItem>,
     ownGodownGloballyEnabled: Boolean,
     businessName: String,
@@ -134,8 +154,37 @@ fun EventWorkspaceScreen(
         if (activeModules.contains(ModuleId.GODOWN_STOCK)) activeModules
         else activeModules + ModuleId.GODOWN_STOCK
     }
+    val context = LocalContext.current
     var selectedTab by remember(event.id) { mutableStateOf<ModuleId?>(null) } // null = Overview
     var showFinanceTab by remember(event.id) { mutableStateOf(false) }
+    var showTeamTab by remember(event.id) { mutableStateOf(false) }
+    var showFunctionsTab by remember(event.id) { mutableStateOf(false) }
+    var showTimelineTab by remember(event.id) { mutableStateOf(false) }
+    var showPassesTab by remember(event.id) { mutableStateOf(false) }
+    var showFuelTab by remember(event.id) { mutableStateOf(false) }
+    val eventSubEvents = remember(scheduleState, event.id) {
+        scheduleState?.subEventsForEvent(event.id).orEmpty()
+    }
+    val eventCues = remember(scheduleState, event.id) {
+        scheduleState?.cuesForEvent(event.id).orEmpty()
+    }
+    val triggerBeoPdf: () -> Unit = {
+        val file = BeoPdfGenerator.generateBeoPdf(
+            context = context,
+            businessName = businessName,
+            businessId = businessId,
+            event = event,
+            subEvents = eventSubEvents,
+            cues = eventCues,
+            crewAssignments = teamState?.assignments.orEmpty(),
+            crewById = { cid -> teamState?.crewById(cid) },
+            cateringState = cateringState,
+            stockState = stockState,
+            language = shareLanguage
+        )
+        BeoPdfGenerator.sharePdf(context, file, "BEO Staff Sheet (${event.title})")
+        onShareFeedback("Generated BEO Staff Sheet (no prices)")
+    }
     var selectedSubEventLabel by remember(event.id) { mutableStateOf("All Sessions") }
     var showSubEventMenu by remember { mutableStateOf(false) }
     var showTier3DrawerFor by remember { mutableStateOf<ModuleId?>(null) }
@@ -292,24 +341,65 @@ fun EventWorkspaceScreen(
                     item {
                         WorkspaceTabPill(
                             label = "Overview",
-                            selected = selectedTab == null && !showFinanceTab,
-                            onClick = { showFinanceTab = false; selectedTab = null }
+                            selected = selectedTab == null && !showFinanceTab && !showTeamTab && !showFunctionsTab && !showTimelineTab && !showPassesTab && !showFuelTab,
+                            onClick = { showFinanceTab = false; showTeamTab = false; showFunctionsTab = false; showTimelineTab = false; showPassesTab = false; showFuelTab = false; selectedTab = null }
                         )
+                    }
+                    if (scheduleState != null && scheduleViewModel != null) {
+                        item {
+                            WorkspaceTabPill(
+                                label = "Functions",
+                                selected = showFunctionsTab,
+                                onClick = { showFunctionsTab = true; showTimelineTab = false; showPassesTab = false; showFuelTab = false; showFinanceTab = false; showTeamTab = false; selectedTab = null }
+                            )
+                        }
+                        item {
+                            WorkspaceTabPill(
+                                label = "Timeline",
+                                selected = showTimelineTab,
+                                onClick = { showTimelineTab = true; showFunctionsTab = false; showPassesTab = false; showFuelTab = false; showFinanceTab = false; showTeamTab = false; selectedTab = null }
+                            )
+                        }
+                    }
+                    if (batch5State != null && batch5ViewModel != null) {
+                        item {
+                            WorkspaceTabPill(
+                                label = "Passes",
+                                selected = showPassesTab,
+                                onClick = { showPassesTab = true; showFuelTab = false; showFunctionsTab = false; showTimelineTab = false; showFinanceTab = false; showTeamTab = false; selectedTab = null }
+                            )
+                        }
+                        item {
+                            WorkspaceTabPill(
+                                label = "Fuel",
+                                selected = showFuelTab,
+                                onClick = { showFuelTab = true; showPassesTab = false; showFunctionsTab = false; showTimelineTab = false; showFinanceTab = false; showTeamTab = false; selectedTab = null }
+                            )
+                        }
                     }
                     if (isOwner && financeState != null && financeViewModel != null) {
                         item {
                             WorkspaceTabPill(
                                 label = "Finance",
                                 selected = showFinanceTab,
-                                onClick = { showFinanceTab = true; selectedTab = null }
+                                onClick = { showFinanceTab = true; showTeamTab = false; showFunctionsTab = false; showTimelineTab = false; showPassesTab = false; showFuelTab = false; selectedTab = null }
+                            )
+                        }
+                    }
+                    if (teamState != null && teamViewModel != null) {
+                        item {
+                            WorkspaceTabPill(
+                                label = "Team",
+                                selected = showTeamTab,
+                                onClick = { showTeamTab = true; showFinanceTab = false; showFunctionsTab = false; showTimelineTab = false; showPassesTab = false; showFuelTab = false; selectedTab = null }
                             )
                         }
                     }
                     items(tabModules, key = { it.name }) { mod ->
                         WorkspaceTabPill(
                             label = if (mod == ModuleId.GODOWN_STOCK && !ownGodownGloballyEnabled) "Rented Stock" else mod.shortLabel,
-                            selected = selectedTab == mod && !showFinanceTab,
-                            onClick = { showFinanceTab = false; selectedTab = mod }
+                            selected = selectedTab == mod && !showFinanceTab && !showTeamTab && !showFunctionsTab && !showTimelineTab && !showPassesTab && !showFuelTab,
+                            onClick = { showFinanceTab = false; showTeamTab = false; showFunctionsTab = false; showTimelineTab = false; showPassesTab = false; showFuelTab = false; selectedTab = mod }
                         )
                     }
                     if (isOwner) {
@@ -337,7 +427,73 @@ fun EventWorkspaceScreen(
         }
 
         // Body Content
-        if (showFinanceTab && isOwner && financeState != null && financeViewModel != null) {
+        if (showPassesTab && batch5State != null && batch5ViewModel != null) {
+            com.example.feature.passes.EventPassesTab(
+                event = event,
+                passes = batch5State.passesForEvent(event.id),
+                businessName = businessName,
+                activeActorCode = activeActorCode,
+                batch5ViewModel = batch5ViewModel,
+                onToast = onShareFeedback
+            )
+        } else if (showFuelTab && batch5State != null && batch5ViewModel != null) {
+            com.example.feature.maintenance.FuelAndTripsSection(
+                logs = batch5State.fuelLogs,
+                allEvents = allEvents,
+                lockedEventId = event.id,
+                isOwner = isOwner,
+                privacyMasked = privacyMasked,
+                activeActorCode = activeActorCode,
+                batch5ViewModel = batch5ViewModel,
+                onToast = onShareFeedback
+            )
+        } else if (showFunctionsTab && scheduleState != null && scheduleViewModel != null) {
+            EventFunctionsTab(
+                event = event,
+                subEvents = eventSubEvents,
+                isOwner = isOwner,
+                privacyMasked = privacyMasked,
+                activeActorCode = activeActorCode,
+                scheduleViewModel = scheduleViewModel,
+                onGenerateConsolidatedInvoice = if (isOwner && financeState != null) {
+                    {
+                        val snap = financeState.snapshotForEvent(event, cateringState, stockState, logisticsState)
+                        val qt = financeState.quotationForEvent(event.id)
+                        val invSigs = proofState?.signaturesFor(SignatureRefType.INVOICE, event.id).orEmpty()
+                        val file = InvoicePdfGenerator.generateConsolidatedInvoicePdf(
+                            context = context,
+                            businessName = businessName,
+                            businessId = businessId,
+                            eventTitle = event.title,
+                            venue = event.venue,
+                            dateRange = "${event.startDate} – ${event.endDate}",
+                            snapshot = snap,
+                            quotation = qt,
+                            subEvents = eventSubEvents,
+                            language = shareLanguage,
+                            signatures = invSigs
+                        )
+                        InvoicePdfGenerator.sharePdf(context, file, "Consolidated Invoice (${shareLanguage.englishName})")
+                        onShareFeedback("Generated Consolidated Invoice PDF (${eventSubEvents.size} functions)")
+                    }
+                } else null,
+                onGenerateBeo = triggerBeoPdf,
+                onToast = onShareFeedback
+            )
+        } else if (showTimelineTab && scheduleState != null && scheduleViewModel != null) {
+            EventTimelineTab(
+                event = event,
+                subEvents = eventSubEvents,
+                cues = eventCues,
+                businessName = businessName,
+                businessId = businessId,
+                shareLanguage = shareLanguage,
+                activeActorCode = activeActorCode,
+                scheduleViewModel = scheduleViewModel,
+                onGenerateBeo = triggerBeoPdf,
+                onToast = onShareFeedback
+            )
+        } else if (showFinanceTab && isOwner && financeState != null && financeViewModel != null) {
             EventFinanceTabScreen(
                 event = event,
                 businessName = businessName,
@@ -350,6 +506,22 @@ fun EventWorkspaceScreen(
                 cateringState = cateringState,
                 stockState = stockState,
                 logisticsState = logisticsState,
+                onToast = onShareFeedback,
+                invoiceSignatures = proofState?.signaturesFor(SignatureRefType.INVOICE, event.id).orEmpty(),
+                subEvents = eventSubEvents
+            )
+        } else if (showTeamTab && teamState != null && teamViewModel != null) {
+            EventTeamTabScreen(
+                event = event,
+                allEvents = allEvents,
+                teamState = teamState,
+                teamViewModel = teamViewModel,
+                businessName = businessName,
+                businessId = businessId,
+                isOwner = isOwner,
+                privacyMasked = privacyMasked,
+                shareLanguage = shareLanguage,
+                activeActorCode = activeActorCode,
                 onToast = onShareFeedback
             )
         } else if (selectedTab == null) {
@@ -536,7 +708,9 @@ fun EventWorkspaceScreen(
                 privacyMasked = privacyMasked,
                 shareLanguage = shareLanguage,
                 onToggleSubFeature = onToggleSubFeature,
-                onToast = onShareFeedback
+                onToast = onShareFeedback,
+                proofState = proofState,
+                proofViewModel = proofViewModel
             )
         } else if (selectedTab == ModuleId.LODGING_ROOMS) {
             LodgingAndRoomsTabScreen(
@@ -802,13 +976,35 @@ fun EventWorkspaceScreen(
                 }
                 Spacer(Modifier.height(14.dp))
                 GoldPrimaryButton(
-                    text = "Share Event Brief",
+                    text = "Generate BEO (Staff Sheet)",
+                    onClick = {
+                        triggerBeoPdf()
+                        showPdfShareDialog = false
+                    },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("dialog_generate_beo_button")
+                )
+                Spacer(Modifier.height(8.dp))
+                Surface(
                     onClick = {
                         onShareFeedback("Brief prepared in ${shareLanguage.englishName} for WhatsApp share")
                         showPdfShareDialog = false
                     },
-                    modifier = Modifier.fillMaxWidth()
-                )
+                    shape = RoundedCornerShape(14.dp),
+                    color = tokens.chipFill,
+                    border = BorderStroke(1.dp, tokens.glassBorder),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .minimumInteractiveComponentSize()
+                ) {
+                    Box(
+                        modifier = Modifier.padding(vertical = 12.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text("Share Event Brief", style = EventDeskTypography.labelLarge, color = tokens.textPrimary)
+                    }
+                }
             }
         }
     }

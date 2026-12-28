@@ -188,3 +188,60 @@ interface VendorIncidentDao {
     @Query("UPDATE vendor_incidents SET isDeleted = 1, updatedAt = :now, syncStatus = 'PENDING' WHERE id = :id")
     suspend fun softDelete(id: String, now: Long)
 }
+
+@Dao
+interface StockKitDao {
+    @Query("SELECT * FROM stock_kits WHERE isDeleted = 0 ORDER BY name ASC")
+    fun observeAllKits(): Flow<List<StockKitEntity>>
+
+    @Query("SELECT * FROM stock_kits WHERE id = :id AND isDeleted = 0 LIMIT 1")
+    suspend fun getKitById(id: String): StockKitEntity?
+
+    @Query("SELECT COUNT(*) FROM stock_kits")
+    suspend fun countKits(): Int
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertKit(entity: StockKitEntity)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertKits(entities: List<StockKitEntity>)
+
+    @Query("UPDATE stock_kits SET isDeleted = 1, updatedAt = :now, syncStatus = 'PENDING' WHERE id = :id")
+    suspend fun softDeleteKit(id: String, now: Long)
+
+    @Query("SELECT * FROM stock_kit_items WHERE isDeleted = 0 ORDER BY kitId ASC")
+    fun observeAllKitItems(): Flow<List<StockKitItemEntity>>
+
+    @Query("SELECT * FROM stock_kit_items WHERE kitId = :kitId AND isDeleted = 0")
+    suspend fun getItemsForKit(kitId: String): List<StockKitItemEntity>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertKitItems(entities: List<StockKitItemEntity>)
+
+    @Query("UPDATE stock_kit_items SET isDeleted = 1, updatedAt = :now, syncStatus = 'PENDING' WHERE kitId = :kitId")
+    suspend fun softDeleteItemsForKit(kitId: String, now: Long)
+
+    @Query("UPDATE stock_kit_items SET isDeleted = 1, updatedAt = :now, syncStatus = 'PENDING' WHERE id = :id")
+    suspend fun softDeleteKitItem(id: String, now: Long)
+}
+
+@Dao
+interface EventLinkedItemDao {
+    @Query("SELECT * FROM event_linked_items WHERE isDeleted = 0 ORDER BY eventId ASC, id ASC")
+    fun observeAll(): Flow<List<EventLinkedItemEntity>>
+
+    @Query("SELECT * FROM event_linked_items WHERE eventId = :eventId AND isDeleted = 0")
+    suspend fun getForEvent(eventId: String): List<EventLinkedItemEntity>
+
+    @Query("SELECT * FROM event_linked_items WHERE id = :id LIMIT 1")
+    suspend fun getById(id: String): EventLinkedItemEntity?
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsert(entity: EventLinkedItemEntity)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertAll(entities: List<EventLinkedItemEntity>)
+
+    @Query("UPDATE event_linked_items SET isDeleted = 1, updatedAt = :now, syncStatus = 'PENDING' WHERE id = :id")
+    suspend fun softDelete(id: String, now: Long)
+}

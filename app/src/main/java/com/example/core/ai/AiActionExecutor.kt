@@ -1,6 +1,7 @@
 package com.example.core.ai
 
 import com.example.core.database.catering.CateringSessionEntity
+import com.example.core.database.crm.LeadEntity
 import com.example.core.database.ops.ClientProfileEntity
 import com.example.core.database.ops.MaintenanceRecordEntity
 import com.example.core.database.stock.InventoryMasterEntity
@@ -12,6 +13,7 @@ import com.example.feature.catering.ui.CateringDataState
 import com.example.feature.catering.ui.CateringViewModel
 import com.example.feature.finance.domain.LedgerCategory
 import com.example.feature.finance.ui.FinanceViewModel
+import com.example.feature.leads.LeadsViewModel
 import com.example.feature.maintenance.OpsDataState
 import com.example.feature.maintenance.OpsViewModel
 import com.example.feature.stock.ui.StockDataState
@@ -115,6 +117,7 @@ object AiActionExecutor {
         cateringViewModel: CateringViewModel,
         opsViewModel: OpsViewModel,
         financeViewModel: FinanceViewModel,
+        leadsViewModel: LeadsViewModel? = null,
         onComplete: (success: Boolean, message: String) -> Unit
     ) {
         val actor = state.activeWorkspaceCode
@@ -530,6 +533,40 @@ object AiActionExecutor {
                             }
                         }
                         else -> onComplete(false, "Unsupported delete target '$type'. Please remove events directly from the Events screen.")
+                    }
+                }
+                AiActionType.CREATE_LEAD -> {
+                    val clientName = d["clientName"].orEmpty().trim()
+                    if (clientName.isBlank()) {
+                        onComplete(false, "Client name is required to create a lead.")
+                        return
+                    }
+                    if (leadsViewModel == null) {
+                        onComplete(false, "Leads module unavailable right now.")
+                        return
+                    }
+                    val lead = LeadEntity(
+                        id = "",
+                        workspaceId = SeedData.OWNER_WORKSPACE_ID,
+                        ownerBusinessId = SeedData.OWNER_BUSINESS_ID,
+                        updatedAt = System.currentTimeMillis(),
+                        updatedBy = actor,
+                        syncStatus = SyncStatus.PENDING.name,
+                        isDeleted = false,
+                        clientName = clientName,
+                        phone = d["phone"].orEmpty().trim(),
+                        eventType = d["eventType"].orEmpty().ifBlank { "Wedding" },
+                        preferredDate = d["preferredDate"]?.takeIf { it.isNotBlank() },
+                        guestCount = d["guestCount"]?.filter(Char::isDigit)?.toIntOrNull()?.takeIf { it > 0 },
+                        venue = d["venue"].orEmpty().trim(),
+                        estimatedBudget = if (isOwner) d["estimatedBudget"]?.replace(",", "")?.toDoubleOrNull()?.takeIf { it > 0.0 } else null,
+                        stage = "New Inquiry",
+                        followUpDate = d["followUpDate"]?.takeIf { it.isNotBlank() },
+                        source = d["source"].orEmpty().ifBlank { "WhatsApp" },
+                        notes = d["notes"].orEmpty().trim()
+                    )
+                    leadsViewModel.saveLead(lead, actor) {
+                        onComplete(true, "Created lead inquiry for $clientName.")
                     }
                 }
             }

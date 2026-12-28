@@ -444,6 +444,33 @@ fun ReportsCenterScreen(
                 }
             }
 
+            // Owner-only visual charts inside P&L tab (masked under Privacy Eye)
+            if (isOwner && activeTab == ReportTab.PROFIT_LOSS) {
+                item {
+                    val buckets = remember(financeState.ledgerEntries, totalReceivable, totalOpCost) {
+                        com.example.ui.components.buildLast6MonthsBuckets(
+                            ledgerEntries = financeState.ledgerEntries,
+                            fallbackTotalRevenue = totalReceivable,
+                            fallbackTotalExpense = totalOpCost
+                        )
+                    }
+                    com.example.ui.components.MonthlyRevenueExpenseChartCard(
+                        isOwner = isOwner,
+                        privacyMasked = privacyMasked,
+                        buckets = buckets
+                    )
+                }
+                item {
+                    com.example.ui.components.ProfitMarginRingCard(
+                        isOwner = isOwner,
+                        privacyMasked = privacyMasked,
+                        collected = totalCollected,
+                        pendingDues = totalClientDue,
+                        netProfit = totalProfit
+                    )
+                }
+            }
+
             // Export PDF & WhatsApp Buttons
             item {
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {

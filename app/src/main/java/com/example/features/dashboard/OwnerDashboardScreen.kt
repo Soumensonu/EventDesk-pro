@@ -24,6 +24,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.CalendarToday
 import androidx.compose.material.icons.rounded.Groups
 import androidx.compose.material.icons.rounded.LocationOn
+import androidx.compose.material.icons.rounded.RequestQuote
 import androidx.compose.material.icons.rounded.SwapHoriz
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material.icons.rounded.WarningAmber
@@ -80,7 +81,18 @@ fun OwnerDashboardScreen(
     liveClientDues: Long? = null,
     liveVendorPayables: Long? = null,
     liveCollectionRatio: Float? = null,
-    liveNetProfitLoss: Long? = null
+    liveNetProfitLoss: Long? = null,
+    overdueFollowUpsCount: Int = 0,
+    onOpenOverdueLeads: () -> Unit = {},
+    showOnboardingGuide: Boolean = false,
+    onDismissOnboardingGuide: () -> Unit = {},
+    onGuideStock: () -> Unit = {},
+    onGuideEvents: () -> Unit = {},
+    onGuideTeamAi: () -> Unit = {},
+    chartBuckets: List<com.example.ui.components.MonthlyChartBucket> = emptyList(),
+    chartTotalCollected: Long? = null,
+    chartTotalPendingDues: Long? = null,
+    chartNetProfit: Long? = null
 ) {
     val tokens = EventDeskTokens.current
     val filteredEvents = state.events.filter { it.status == state.selectedEventFilter }
@@ -174,6 +186,17 @@ fun OwnerDashboardScreen(
             }
         }
 
+        if (showOnboardingGuide) {
+            item {
+                com.example.ui.components.OnboardingGuideCard(
+                    onStepStock = onGuideStock,
+                    onStepEventsOrLeads = onGuideEvents,
+                    onStepTeamOrAi = onGuideTeamAi,
+                    onDismiss = onDismissOnboardingGuide
+                )
+            }
+        }
+
         // Hero Glass Card: Circular Collection Progress Ring + 3 KPI pills
         item {
             GlassCard(
@@ -253,6 +276,71 @@ fun OwnerDashboardScreen(
                         accent = StatusCrimson,
                         modifier = Modifier.weight(1f)
                     )
+                }
+            }
+        }
+
+        // Owner-only visual charts (strictly hidden in Supervisor mode; masked when Privacy Eye is ON)
+        if (state.isOwner && chartBuckets.isNotEmpty()) {
+            item {
+                com.example.ui.components.MonthlyRevenueExpenseChartCard(
+                    isOwner = state.isOwner,
+                    privacyMasked = state.prefs.privacyMasked,
+                    buckets = chartBuckets
+                )
+            }
+            item {
+                com.example.ui.components.ProfitMarginRingCard(
+                    isOwner = state.isOwner,
+                    privacyMasked = state.prefs.privacyMasked,
+                    collected = chartTotalCollected ?: displayCollected,
+                    pendingDues = chartTotalPendingDues ?: displayClientDues,
+                    netProfit = chartNetProfit ?: (liveNetProfitLoss ?: (displayCollected - displayVendorPayables))
+                )
+            }
+        }
+
+        // Overdue Follow-ups quick card (auto-hides when 0)
+        if (overdueFollowUpsCount > 0) {
+            item {
+                Surface(
+                    onClick = onOpenOverdueLeads,
+                    shape = RoundedCornerShape(18.dp),
+                    color = StatusAmber.copy(alpha = 0.16f),
+                    border = BorderStroke(1.dp, StatusAmber.copy(alpha = 0.55f)),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .minimumInteractiveComponentSize()
+                        .testTag("dashboard_overdue_followups_card")
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
+                            Icon(
+                                Icons.Rounded.RequestQuote,
+                                contentDescription = null,
+                                tint = StatusAmber,
+                                modifier = Modifier.size(20.dp)
+                            )
+                            Spacer(Modifier.width(10.dp))
+                            Column {
+                                Text(
+                                    text = "$overdueFollowUpsCount Overdue Follow-Up${if (overdueFollowUpsCount == 1) "" else "s"}",
+                                    style = EventDeskTypography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                                    color = tokens.textPrimary
+                                )
+                                Text(
+                                    text = "Tap to view Leads & send WhatsApp follow-up",
+                                    style = EventDeskTypography.labelSmall,
+                                    color = tokens.textMuted
+                                )
+                            }
+                        }
+                        StatusPill(label = "FOLLOW-UP", color = StatusAmber, dotVisible = false)
+                    }
                 }
             }
         }

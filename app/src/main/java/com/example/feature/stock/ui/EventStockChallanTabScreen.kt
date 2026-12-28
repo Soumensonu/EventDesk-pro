@@ -26,7 +26,9 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.AddPhotoAlternate
 import androidx.compose.material.icons.rounded.AssignmentReturn
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.material.icons.rounded.Draw
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.LocalShipping
 import androidx.compose.material.icons.rounded.PictureAsPdf
@@ -35,6 +37,18 @@ import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Storefront
 import androidx.compose.material.icons.rounded.WarningAmber
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.ui.window.DialogProperties
+import com.example.core.database.proof.DocumentSignatureEntity
+import com.example.core.database.proof.ProofRefType
+import com.example.core.database.proof.SignatureRefType
+import com.example.feature.proof.ProofDataState
+import com.example.feature.proof.ProofViewModel
+import com.example.ui.components.PhotoProofSection
+import com.example.ui.components.SavedSignaturePreviewRow
+import com.example.ui.components.SignaturePadDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.OutlinedButton
@@ -103,7 +117,9 @@ fun EventStockChallanTabScreen(
     privacyMasked: Boolean,
     shareLanguage: AppLanguage,
     onToggleSubFeature: (String, Boolean) -> Unit,
-    onToast: (String) -> Unit
+    onToast: (String) -> Unit,
+    proofState: ProofDataState? = null,
+    proofViewModel: ProofViewModel? = null
 ) {
     val tokens = EventDeskTokens.current
     val cleaningBufferEnabled = event.subFeatureOverrides[KEY_CLEANING_BUFFER] ?: true
@@ -120,6 +136,7 @@ fun EventStockChallanTabScreen(
     var showCreateChallanDialog by remember { mutableStateOf(false) }
     var matchingReturnPair by remember { mutableStateOf<Pair<ChallanEntity, ChallanItemEntity>?>(null) }
     var pdfChallanTarget by remember { mutableStateOf<ChallanEntity?>(null) }
+    var proofChallanTarget by remember { mutableStateOf<ChallanEntity?>(null) }
     var quickPhotoItemTarget by remember { mutableStateOf<ChallanItemEntity?>(null) }
 
     val quickDamagePhotoPicker = rememberLauncherForActivityResult(
@@ -302,6 +319,17 @@ fun EventStockChallanTabScreen(
                     }
                 }
             }
+        }
+
+        // Linked Line Items — Guest-Count Auto-Scaling
+        item {
+            LinkedItemsSection(
+                event = event,
+                stockState = stockState,
+                viewModel = viewModel,
+                activeActorCode = activeActorCode,
+                onToast = onToast
+            )
         }
 
         // Stock Allocations Section
@@ -650,17 +678,65 @@ fun EventStockChallanTabScreen(
                                 }
                             }
 
-                            // PDF Export Action Button
-                            OutlinedButton(
-                                onClick = { pdfChallanTarget = challan },
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .minimumInteractiveComponentSize()
-                                    .testTag("export_pdf_${challan.challanNumber}")
+                            // Sign & Proof + PDF Export Action Buttons
+                            val challanSigs = proofState?.signaturesFor(SignatureRefType.CHALLAN, challan.id).orEmpty()
+                            val challanPhotos = proofState?.allChallanPhotos(challan.id).orEmpty()
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
-                                Icon(Icons.Rounded.PictureAsPdf, contentDescription = null, modifier = Modifier.size(18.dp))
-                                Spacer(Modifier.width(6.dp))
-                                Text("Export 8-Language PDF Challan")
+                                if (proofViewModel != null) {
+                                    Surface(
+                                        onClick = { proofChallanTarget = challan },
+                                        shape = RoundedCornerShape(12.dp),
+                                        color = if (challanSigs.isNotEmpty() || challanPhotos.isNotEmpty()) StatusEmerald.copy(alpha = 0.14f) else tokens.goldAccent.copy(alpha = 0.14f),
+                                        border = BorderStroke(
+                                            1.dp,
+                                            if (challanSigs.isNotEmpty() || challanPhotos.isNotEmpty()) StatusEmerald.copy(alpha = 0.5f) else tokens.goldAccent.copy(alpha = 0.5f)
+                                        ),
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .minimumInteractiveComponentSize()
+                                            .testTag("sign_proof_${challan.challanNumber}")
+                                    ) {
+                                        Row(
+                                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 10.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.Center
+                                        ) {
+                                            Icon(
+                                                Icons.Rounded.Draw,
+                                                contentDescription = null,
+                                                tint = if (challanSigs.isNotEmpty() || challanPhotos.isNotEmpty()) StatusEmerald else tokens.goldText,
+                                                modifier = Modifier.size(16.dp)
+                                            )
+                                            Spacer(Modifier.width(5.dp))
+                                            val labelText = if (challanSigs.isEmpty() && challanPhotos.isEmpty()) {
+                                                "Sign & Proof"
+                                            } else {
+                                                "${challanSigs.size} Sign • ${challanPhotos.size} Photo"
+                                            }
+                                            Text(
+                                                text = labelText,
+                                                style = EventDeskTypography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                                color = if (challanSigs.isNotEmpty() || challanPhotos.isNotEmpty()) StatusEmerald else tokens.goldText,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                        }
+                                    }
+                                }
+                                OutlinedButton(
+                                    onClick = { pdfChallanTarget = challan },
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .minimumInteractiveComponentSize()
+                                        .testTag("export_pdf_${challan.challanNumber}")
+                                ) {
+                                    Icon(Icons.Rounded.PictureAsPdf, contentDescription = null, modifier = Modifier.size(16.dp))
+                                    Spacer(Modifier.width(5.dp))
+                                    Text("PDF Challan", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                }
                             }
                         }
                     }
@@ -757,6 +833,7 @@ fun EventStockChallanTabScreen(
             ownGodownGloballyEnabled = ownGodownGloballyEnabled,
             defaultSupervisor = activeActorCode,
             defectPhotoPromptEnabled = defectPhotoPromptEnabled,
+            stockState = stockState,
             onCreate = { type, vId, vName, veh, phone, sup, deadline, notes, photo, items ->
                 viewModel.createChallan(
                     eventId = event.id,
@@ -804,8 +881,65 @@ fun EventStockChallanTabScreen(
                 }
                 matchingReturnPair = null
             },
-            onDismiss = { matchingReturnPair = null }
+            onDismiss = { matchingReturnPair = null },
+            onOpenSignAndProof = proofViewModel?.let {
+                {
+                    matchingReturnPair = null
+                    proofChallanTarget = challan
+                }
+            }
         )
+    }
+
+    proofChallanTarget?.let { challan ->
+        if (proofViewModel != null) {
+            val sigs = proofState?.signaturesFor(SignatureRefType.CHALLAN, challan.id).orEmpty()
+            val photos = proofState?.allChallanPhotos(challan.id).orEmpty()
+            val photoRefType = ProofRefType.forChallanType(challan.challanType)
+            ChallanProofSheetDialog(
+                challan = challan,
+                signatures = sigs,
+                photos = photos,
+                defaultSignerName = challan.supervisorName.ifBlank { activeActorCode },
+                onSaveSignature = { name, role, bmp, replaceId ->
+                    proofViewModel.saveSignature(
+                        refType = SignatureRefType.CHALLAN,
+                        refId = challan.id,
+                        signerRole = role,
+                        signerName = name,
+                        bitmap = bmp,
+                        replaceExistingId = replaceId,
+                        actor = activeActorCode
+                    ) {
+                        onToast("Signature saved ($name)")
+                    }
+                },
+                onDeleteSignature = { sigId ->
+                    proofViewModel.deleteSignature(sigId, activeActorCode) {
+                        onToast("Signature removed")
+                    }
+                },
+                onCapturePhoto = { uri, phase ->
+                    proofViewModel.saveProofPhoto(
+                        sourceUri = uri,
+                        refType = photoRefType,
+                        refId = challan.id,
+                        phase = phase,
+                        caption = "${challan.challanNumber} $phase",
+                        actor = activeActorCode
+                    ) {
+                        onToast("Saved compressed $phase proof photo")
+                    }
+                },
+                onDeletePhoto = { photo ->
+                    proofViewModel.deleteProofPhoto(photo.id, activeActorCode) {
+                        onToast("Proof photo deleted")
+                    }
+                },
+                onToast = onToast,
+                onDismiss = { proofChallanTarget = null }
+            )
+        }
     }
 
     pdfChallanTarget?.let { challan ->
@@ -816,8 +950,139 @@ fun EventStockChallanTabScreen(
             challan = challan,
             items = stockState.itemsForChallan(challan.id),
             defaultLanguage = shareLanguage,
+            signatures = proofState?.signaturesFor(SignatureRefType.CHALLAN, challan.id).orEmpty(),
+            proofPhotos = proofState?.allChallanPhotos(challan.id).orEmpty(),
             onShared = onToast,
             onDismiss = { pdfChallanTarget = null }
+        )
+    }
+}
+
+@Composable
+private fun ChallanProofSheetDialog(
+    challan: ChallanEntity,
+    signatures: List<DocumentSignatureEntity>,
+    photos: List<com.example.core.database.proof.ProofPhotoEntity>,
+    defaultSignerName: String,
+    onSaveSignature: (name: String, role: String, bmp: android.graphics.Bitmap, replaceId: String?) -> Unit,
+    onDeleteSignature: (String) -> Unit,
+    onCapturePhoto: (android.net.Uri, String) -> Unit,
+    onDeletePhoto: (com.example.core.database.proof.ProofPhotoEntity) -> Unit,
+    onToast: (String) -> Unit,
+    onDismiss: () -> Unit
+) {
+    val tokens = EventDeskTokens.current
+    var showSignPad by remember { mutableStateOf(false) }
+    var resignTarget by remember { mutableStateOf<DocumentSignatureEntity?>(null) }
+
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(usePlatformDefaultWidth = false)
+    ) {
+        GlassCard(
+            cornerRadius = 24.dp,
+            strong = true,
+            contentPadding = PaddingValues(18.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp)
+                .heightIn(max = 720.dp)
+                .testTag("challan_proof_dialog")
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text("Signatures & Photo Proof", style = EventDeskTypography.headlineLarge, color = tokens.goldText)
+                    Text("${challan.challanNumber} • ${challan.vendorName}", style = EventDeskTypography.labelSmall, color = tokens.textMuted)
+                }
+                IconButton(onClick = onDismiss) {
+                    Icon(Icons.Rounded.Close, contentDescription = "Close", tint = tokens.textMuted)
+                }
+            }
+
+            Spacer(Modifier.height(10.dp))
+
+            Column(
+                modifier = Modifier
+                    .weight(1f, fill = false)
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                // Signatures list
+                Text("Handover Signatures (${signatures.size})", style = EventDeskTypography.labelLarge.copy(fontWeight = FontWeight.Bold), color = tokens.textPrimary)
+                if (signatures.isEmpty()) {
+                    Text(
+                        "Capture Storekeeper, Supervisor, Vendor, or Client signature to embed directly in the PDF Challan.",
+                        style = EventDeskTypography.labelSmall,
+                        color = tokens.textMuted
+                    )
+                } else {
+                    signatures.forEach { sig ->
+                        SavedSignaturePreviewRow(
+                            signature = sig,
+                            onResign = {
+                                resignTarget = sig
+                                showSignPad = true
+                            },
+                            onDelete = { onDeleteSignature(sig.id) }
+                        )
+                    }
+                }
+
+                GoldPrimaryButton(
+                    text = "+ Capture Signature",
+                    onClick = {
+                        resignTarget = null
+                        showSignPad = true
+                    },
+                    leadingContent = { Icon(Icons.Rounded.Draw, contentDescription = null, tint = Color(0xFF0B0F1A), modifier = Modifier.size(18.dp)) },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("challan_capture_signature_button")
+                )
+
+                // Before / After Photo Proof
+                PhotoProofSection(
+                    title = "Dispatch & Return Photos",
+                    beforeLabel = "Before (Dispatch / In)",
+                    afterLabel = "After (Return / Done)",
+                    photos = photos,
+                    onPhotoCaptured = onCapturePhoto,
+                    onDeletePhoto = onDeletePhoto,
+                    onToast = onToast
+                )
+            }
+
+            Spacer(Modifier.height(12.dp))
+            OutlinedButton(
+                onClick = onDismiss,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .minimumInteractiveComponentSize()
+            ) {
+                Text("Done")
+            }
+        }
+    }
+
+    if (showSignPad) {
+        SignaturePadDialog(
+            title = if (resignTarget != null) "Re-sign Challan" else "Sign ${challan.challanNumber}",
+            subtitle = "Signature embeds directly in exported PDF Challan",
+            initialSignerName = resignTarget?.signerName ?: defaultSignerName,
+            initialRole = resignTarget?.signerRole ?: "Supervisor",
+            onSave = { name, role, bmp ->
+                onSaveSignature(name, role, bmp, resignTarget?.id)
+                showSignPad = false
+                resignTarget = null
+            },
+            onDismiss = {
+                showSignPad = false
+                resignTarget = null
+            }
         )
     }
 }

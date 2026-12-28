@@ -42,6 +42,11 @@ import com.example.core.database.stock.VendorIncidentDao
 import com.example.core.database.stock.VendorIncidentEntity
 import com.example.core.database.stock.VendorPriceHistoryDao
 import com.example.core.database.stock.VendorPriceHistoryEntity
+import com.example.core.database.stock.StockKitEntity
+import com.example.core.database.stock.StockKitItemEntity
+import com.example.core.database.stock.EventLinkedItemEntity
+import com.example.core.database.stock.StockKitDao
+import com.example.core.database.stock.EventLinkedItemDao
 import com.example.core.database.catering.RecipeRegionDao
 import com.example.core.database.catering.RecipeRegionEntity
 import com.example.core.database.logistics.EventChecklistDao
@@ -78,6 +83,22 @@ import com.example.core.database.ops.MaintenanceDao
 import com.example.core.database.ops.MaintenanceRecordEntity
 import com.example.core.database.ops.VehicleComplianceDao
 import com.example.core.database.ops.VehicleComplianceEntity
+import com.example.core.database.crm.LeadDao
+import com.example.core.database.crm.LeadEntity
+import com.example.core.database.crm.QuotePackageEntity
+import com.example.core.database.team.CrewAssignmentEntity
+import com.example.core.database.team.CrewDao
+import com.example.core.database.team.CrewMemberEntity
+import com.example.core.database.proof.DocumentSignatureEntity
+import com.example.core.database.proof.ProofDao
+import com.example.core.database.proof.ProofPhotoEntity
+import com.example.core.database.events.ScheduleDao
+import com.example.core.database.events.SubEventEntity
+import com.example.core.database.events.TimelineCueEntity
+import com.example.core.database.ops.FuelTripDao
+import com.example.core.database.ops.FuelTripLogEntity
+import com.example.core.database.ops.GuestPassDao
+import com.example.core.database.ops.GuestPassEntity
 
 @Database(
     entities = [
@@ -133,9 +154,28 @@ import com.example.core.database.ops.VehicleComplianceEntity
         // Group 8 Maintenance, Vehicle Compliance & Client CRM
         MaintenanceRecordEntity::class,
         VehicleComplianceEntity::class,
-        ClientProfileEntity::class
+        ClientProfileEntity::class,
+        // Group 9 Team Planning & Crew Scheduling
+        CrewMemberEntity::class,
+        CrewAssignmentEntity::class,
+        // Group 10 Market-Leader Batch 1: Leads & 3-Tier Quotes
+        LeadEntity::class,
+        QuotePackageEntity::class,
+        // Group 11 Market-Leader Batch 2: Signatures & Before/After Photo Proof
+        DocumentSignatureEntity::class,
+        ProofPhotoEntity::class,
+        // Group 12 Market-Leader Batch 3: Kits, QR Labels & Guest-Count Linked Items
+        StockKitEntity::class,
+        StockKitItemEntity::class,
+        EventLinkedItemEntity::class,
+        // Group 13 Market-Leader Batch 4: Sub-Events & Auto-Shifting Timeline Cues
+        SubEventEntity::class,
+        TimelineCueEntity::class,
+        // Group 14 Market-Leader Batch 5: Fuel/Trip Logs & Offline QR Guest Passes
+        FuelTripLogEntity::class,
+        GuestPassEntity::class
     ],
-    version = 9,
+    version = 15,
     exportSchema = false
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -192,6 +232,26 @@ abstract class AppDatabase : RoomDatabase() {
     abstract fun maintenanceDao(): MaintenanceDao
     abstract fun vehicleComplianceDao(): VehicleComplianceDao
     abstract fun clientProfileDao(): ClientProfileDao
+
+    // Group 9 Team Planning DAO
+    abstract fun crewDao(): CrewDao
+
+    // Group 10 Leads & Quotes DAO
+    abstract fun leadDao(): LeadDao
+
+    // Group 11 Signatures & Photo Proofs DAO
+    abstract fun proofDao(): ProofDao
+
+    // Group 12 Kits & Event Linked Items DAOs
+    abstract fun stockKitDao(): StockKitDao
+    abstract fun eventLinkedItemDao(): EventLinkedItemDao
+
+    // Group 13 Sub-Events & Timeline Cues DAO
+    abstract fun scheduleDao(): ScheduleDao
+
+    // Group 14 Fuel/Trip Logs & Offline QR Guest Passes DAOs
+    abstract fun fuelTripDao(): FuelTripDao
+    abstract fun guestPassDao(): GuestPassDao
 
     companion object {
         @Volatile
@@ -1121,6 +1181,345 @@ abstract class AppDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_9_10 = object : Migration(9, 10) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS crew_members (
+                        id TEXT NOT NULL PRIMARY KEY,
+                        workspaceId TEXT NOT NULL,
+                        ownerBusinessId TEXT NOT NULL,
+                        updatedAt INTEGER NOT NULL,
+                        updatedBy TEXT NOT NULL,
+                        syncStatus TEXT NOT NULL,
+                        isDeleted INTEGER NOT NULL,
+                        name TEXT NOT NULL,
+                        phone TEXT NOT NULL,
+                        role TEXT NOT NULL,
+                        payType TEXT NOT NULL,
+                        defaultRate REAL,
+                        isActive INTEGER NOT NULL,
+                        notes TEXT NOT NULL
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_crew_members_role ON crew_members(role)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_crew_members_isActive ON crew_members(isActive)")
+
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS crew_assignments (
+                        id TEXT NOT NULL PRIMARY KEY,
+                        workspaceId TEXT NOT NULL,
+                        ownerBusinessId TEXT NOT NULL,
+                        updatedAt INTEGER NOT NULL,
+                        updatedBy TEXT NOT NULL,
+                        syncStatus TEXT NOT NULL,
+                        isDeleted INTEGER NOT NULL,
+                        eventId TEXT NOT NULL,
+                        crewMemberId TEXT NOT NULL,
+                        shiftDate TEXT NOT NULL,
+                        startTime TEXT NOT NULL,
+                        endTime TEXT NOT NULL,
+                        reportingLocation TEXT NOT NULL,
+                        dutyRole TEXT NOT NULL,
+                        isTeamLeader INTEGER NOT NULL,
+                        status TEXT NOT NULL,
+                        agreedPay REAL,
+                        advancePaid REAL NOT NULL,
+                        notes TEXT NOT NULL
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_crew_assignments_eventId ON crew_assignments(eventId)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_crew_assignments_crewMemberId_shiftDate ON crew_assignments(crewMemberId, shiftDate)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_crew_assignments_shiftDate ON crew_assignments(shiftDate)")
+            }
+        }
+
+        val MIGRATION_10_11 = object : Migration(10, 11) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS leads (
+                        id TEXT NOT NULL PRIMARY KEY,
+                        workspaceId TEXT NOT NULL,
+                        ownerBusinessId TEXT NOT NULL,
+                        updatedAt INTEGER NOT NULL,
+                        updatedBy TEXT NOT NULL,
+                        syncStatus TEXT NOT NULL,
+                        isDeleted INTEGER NOT NULL,
+                        clientName TEXT NOT NULL,
+                        phone TEXT NOT NULL,
+                        eventType TEXT NOT NULL,
+                        preferredDate TEXT,
+                        guestCount INTEGER,
+                        venue TEXT NOT NULL,
+                        estimatedBudget REAL,
+                        stage TEXT NOT NULL,
+                        followUpDate TEXT,
+                        source TEXT NOT NULL,
+                        notes TEXT NOT NULL,
+                        convertedEventId TEXT
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_leads_stage ON leads(stage)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_leads_followUpDate ON leads(followUpDate)")
+
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS quote_packages (
+                        id TEXT NOT NULL PRIMARY KEY,
+                        workspaceId TEXT NOT NULL,
+                        ownerBusinessId TEXT NOT NULL,
+                        updatedAt INTEGER NOT NULL,
+                        updatedBy TEXT NOT NULL,
+                        syncStatus TEXT NOT NULL,
+                        isDeleted INTEGER NOT NULL,
+                        leadId TEXT NOT NULL,
+                        tierName TEXT NOT NULL,
+                        perPlateRate REAL,
+                        totalPackageAmount REAL NOT NULL,
+                        includedSummary TEXT NOT NULL,
+                        isSelected INTEGER NOT NULL
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_quote_packages_leadId ON quote_packages(leadId)")
+            }
+        }
+
+        val MIGRATION_11_12 = object : Migration(11, 12) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS document_signatures (
+                        id TEXT NOT NULL PRIMARY KEY,
+                        workspaceId TEXT NOT NULL,
+                        ownerBusinessId TEXT NOT NULL,
+                        updatedAt INTEGER NOT NULL,
+                        updatedBy TEXT NOT NULL,
+                        syncStatus TEXT NOT NULL,
+                        isDeleted INTEGER NOT NULL,
+                        refType TEXT NOT NULL,
+                        refId TEXT NOT NULL,
+                        signerRole TEXT NOT NULL,
+                        signerName TEXT NOT NULL,
+                        imagePath TEXT NOT NULL,
+                        signedAt INTEGER NOT NULL,
+                        notes TEXT
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_document_signatures_refType_refId ON document_signatures(refType, refId)")
+
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS proof_photos (
+                        id TEXT NOT NULL PRIMARY KEY,
+                        workspaceId TEXT NOT NULL,
+                        ownerBusinessId TEXT NOT NULL,
+                        updatedAt INTEGER NOT NULL,
+                        updatedBy TEXT NOT NULL,
+                        syncStatus TEXT NOT NULL,
+                        isDeleted INTEGER NOT NULL,
+                        refType TEXT NOT NULL,
+                        refId TEXT NOT NULL,
+                        phase TEXT NOT NULL,
+                        imagePath TEXT NOT NULL,
+                        caption TEXT,
+                        capturedBy TEXT NOT NULL,
+                        capturedAt INTEGER NOT NULL
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_proof_photos_refType_refId ON proof_photos(refType, refId)")
+            }
+        }
+
+        val MIGRATION_12_13 = object : Migration(12, 13) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE inventory_master ADD COLUMN qrCodeLabel TEXT")
+
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS stock_kits (
+                        id TEXT NOT NULL PRIMARY KEY,
+                        workspaceId TEXT NOT NULL,
+                        ownerBusinessId TEXT NOT NULL,
+                        updatedAt INTEGER NOT NULL,
+                        updatedBy TEXT NOT NULL,
+                        syncStatus TEXT NOT NULL,
+                        isDeleted INTEGER NOT NULL,
+                        name TEXT NOT NULL,
+                        category TEXT NOT NULL,
+                        description TEXT NOT NULL DEFAULT '',
+                        isActive INTEGER NOT NULL DEFAULT 1
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_stock_kits_category ON stock_kits(category)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_stock_kits_isActive ON stock_kits(isActive)")
+
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS stock_kit_items (
+                        id TEXT NOT NULL PRIMARY KEY,
+                        workspaceId TEXT NOT NULL,
+                        ownerBusinessId TEXT NOT NULL,
+                        updatedAt INTEGER NOT NULL,
+                        updatedBy TEXT NOT NULL,
+                        syncStatus TEXT NOT NULL,
+                        isDeleted INTEGER NOT NULL,
+                        kitId TEXT NOT NULL,
+                        stockItemId TEXT NOT NULL,
+                        defaultQty REAL NOT NULL,
+                        notes TEXT NOT NULL DEFAULT ''
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_stock_kit_items_kitId ON stock_kit_items(kitId)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_stock_kit_items_stockItemId ON stock_kit_items(stockItemId)")
+
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS event_linked_items (
+                        id TEXT NOT NULL PRIMARY KEY,
+                        workspaceId TEXT NOT NULL,
+                        ownerBusinessId TEXT NOT NULL,
+                        updatedAt INTEGER NOT NULL,
+                        updatedBy TEXT NOT NULL,
+                        syncStatus TEXT NOT NULL,
+                        isDeleted INTEGER NOT NULL,
+                        eventId TEXT NOT NULL,
+                        stockItemId TEXT NOT NULL,
+                        ratioPerGuest REAL NOT NULL,
+                        roundUpMode TEXT NOT NULL DEFAULT 'CEIL',
+                        isAutoScaled INTEGER NOT NULL DEFAULT 1,
+                        manualOverrideQty REAL
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_event_linked_items_eventId ON event_linked_items(eventId)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_event_linked_items_stockItemId ON event_linked_items(stockItemId)")
+            }
+        }
+
+        val MIGRATION_13_14 = object : Migration(13, 14) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS sub_events (
+                        id TEXT NOT NULL PRIMARY KEY,
+                        workspaceId TEXT NOT NULL,
+                        ownerBusinessId TEXT NOT NULL,
+                        updatedAt INTEGER NOT NULL,
+                        updatedBy TEXT NOT NULL,
+                        syncStatus TEXT NOT NULL,
+                        isDeleted INTEGER NOT NULL,
+                        parentEventId TEXT NOT NULL,
+                        title TEXT NOT NULL,
+                        eventDate TEXT NOT NULL,
+                        startTime TEXT NOT NULL,
+                        endTime TEXT NOT NULL,
+                        venueHall TEXT NOT NULL DEFAULT '',
+                        guestCount INTEGER,
+                        packageAmount REAL,
+                        notes TEXT NOT NULL DEFAULT '',
+                        sortOrder INTEGER NOT NULL DEFAULT 0
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_sub_events_parentEventId ON sub_events(parentEventId)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_sub_events_eventDate ON sub_events(eventDate)")
+
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS timeline_cues (
+                        id TEXT NOT NULL PRIMARY KEY,
+                        workspaceId TEXT NOT NULL,
+                        ownerBusinessId TEXT NOT NULL,
+                        updatedAt INTEGER NOT NULL,
+                        updatedBy TEXT NOT NULL,
+                        syncStatus TEXT NOT NULL,
+                        isDeleted INTEGER NOT NULL,
+                        eventId TEXT NOT NULL,
+                        subEventId TEXT,
+                        title TEXT NOT NULL,
+                        startTimeMinutes INTEGER NOT NULL,
+                        durationMinutes INTEGER NOT NULL DEFAULT 30,
+                        assignedVendorOrRole TEXT NOT NULL DEFAULT 'Venue',
+                        locationNote TEXT,
+                        status TEXT NOT NULL DEFAULT 'Pending',
+                        autoShiftEnabled INTEGER NOT NULL DEFAULT 1,
+                        sortOrder INTEGER NOT NULL DEFAULT 0
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_timeline_cues_eventId ON timeline_cues(eventId)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_timeline_cues_subEventId ON timeline_cues(subEventId)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_timeline_cues_sortOrder ON timeline_cues(sortOrder)")
+            }
+        }
+
+        val MIGRATION_14_15 = object : Migration(14, 15) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS fuel_trip_logs (
+                        id TEXT NOT NULL PRIMARY KEY,
+                        workspaceId TEXT NOT NULL,
+                        ownerBusinessId TEXT NOT NULL,
+                        updatedAt INTEGER NOT NULL,
+                        updatedBy TEXT NOT NULL,
+                        syncStatus TEXT NOT NULL,
+                        isDeleted INTEGER NOT NULL,
+                        eventId TEXT,
+                        assetName TEXT NOT NULL,
+                        logType TEXT NOT NULL,
+                        logDate TEXT NOT NULL,
+                        fuelUnit TEXT NOT NULL DEFAULT 'ltr',
+                        fuelIssued REAL NOT NULL DEFAULT 0.0,
+                        fuelReturned REAL NOT NULL DEFAULT 0.0,
+                        meterStart REAL,
+                        meterEnd REAL,
+                        fuelRatePerUnit REAL,
+                        operatorName TEXT,
+                        notes TEXT NOT NULL DEFAULT ''
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_fuel_trip_logs_eventId ON fuel_trip_logs(eventId)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_fuel_trip_logs_logDate ON fuel_trip_logs(logDate)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_fuel_trip_logs_logType ON fuel_trip_logs(logType)")
+
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS guest_passes (
+                        id TEXT NOT NULL PRIMARY KEY,
+                        workspaceId TEXT NOT NULL,
+                        ownerBusinessId TEXT NOT NULL,
+                        updatedAt INTEGER NOT NULL,
+                        updatedBy TEXT NOT NULL,
+                        syncStatus TEXT NOT NULL,
+                        isDeleted INTEGER NOT NULL,
+                        eventId TEXT NOT NULL,
+                        guestName TEXT NOT NULL,
+                        phone TEXT,
+                        passTier TEXT NOT NULL DEFAULT 'Guest',
+                        tableOrZone TEXT,
+                        qrCodeToken TEXT NOT NULL,
+                        isCheckedIn INTEGER NOT NULL DEFAULT 0,
+                        checkedInAt INTEGER
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_guest_passes_eventId ON guest_passes(eventId)")
+                db.execSQL("CREATE UNIQUE INDEX IF NOT EXISTS index_guest_passes_qrCodeToken ON guest_passes(qrCodeToken)")
+            }
+        }
+
         fun getInstance(context: Context): AppDatabase {
             return INSTANCE ?: synchronized(this) {
                 INSTANCE ?: Room.databaseBuilder(
@@ -1136,9 +1535,14 @@ abstract class AppDatabase : RoomDatabase() {
                         MIGRATION_5_6,
                         MIGRATION_6_7,
                         MIGRATION_7_8,
-                        MIGRATION_8_9
+                        MIGRATION_8_9,
+                        MIGRATION_9_10,
+                        MIGRATION_10_11,
+                        MIGRATION_11_12,
+                        MIGRATION_12_13,
+                        MIGRATION_13_14,
+                        MIGRATION_14_15
                     )
-                    .fallbackToDestructiveMigration(dropAllTables = true)
                     .build()
                     .also { INSTANCE = it }
             }

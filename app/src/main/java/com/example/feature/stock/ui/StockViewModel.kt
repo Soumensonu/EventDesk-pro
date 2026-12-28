@@ -5,8 +5,11 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.core.database.stock.ChallanEntity
 import com.example.core.database.stock.ChallanItemEntity
+import com.example.core.database.stock.EventLinkedItemEntity
 import com.example.core.database.stock.EventStockAllocationEntity
 import com.example.core.database.stock.InventoryMasterEntity
+import com.example.core.database.stock.StockKitEntity
+import com.example.core.database.stock.StockKitItemEntity
 import com.example.core.database.stock.StockRepository
 import com.example.core.database.stock.StockTransactionEntity
 import com.example.core.database.stock.VendorCatalogItemEntity
@@ -36,7 +39,10 @@ data class StockDataState(
     val stockTransactions: List<StockTransactionEntity> = emptyList(),
     val vendorCatalog: List<VendorCatalogItemEntity> = emptyList(),
     val vendorPriceHistory: List<VendorPriceHistoryEntity> = emptyList(),
-    val vendorIncidents: List<VendorIncidentEntity> = emptyList()
+    val vendorIncidents: List<VendorIncidentEntity> = emptyList(),
+    val kits: List<StockKitEntity> = emptyList(),
+    val kitItems: List<StockKitItemEntity> = emptyList(),
+    val eventLinkedItems: List<EventLinkedItemEntity> = emptyList()
 ) {
     fun allocationsForEvent(eventId: String): List<EventStockAllocationEntity> =
         allocations.filter { it.eventId == eventId }
@@ -81,6 +87,15 @@ data class StockDataState(
         get() = inventory.count {
             it.stockType == "ONE_TIME_CONSUMABLE" && it.lowStockThreshold > 0 && it.totalOwnQty <= it.lowStockThreshold
         }
+
+    fun kitById(kitId: String): StockKitEntity? =
+        kits.firstOrNull { it.id == kitId }
+
+    fun itemsForKit(kitId: String): List<StockKitItemEntity> =
+        kitItems.filter { it.kitId == kitId }
+
+    fun linkedItemsForEvent(eventId: String): List<EventLinkedItemEntity> =
+        eventLinkedItems.filter { it.eventId == eventId }
 }
 
 class StockViewModel(application: Application) : AndroidViewModel(application) {
@@ -94,6 +109,14 @@ class StockViewModel(application: Application) : AndroidViewModel(application) {
         repository.vendorIncidents
     ) { txs, cat, hist, inc ->
         CrmPart(txs, cat, hist, inc)
+    }
+
+    private val batch3Flow = combine(
+        repository.kits,
+        repository.kitItems,
+        repository.eventLinkedItems
+    ) { kits, kitItems, linked ->
+        Triple(kits, kitItems, linked)
     }
 
     val state: StateFlow<StockDataState> = combine(
@@ -118,6 +141,12 @@ class StockViewModel(application: Application) : AndroidViewModel(application) {
             vendorCatalog = crm.cat,
             vendorPriceHistory = crm.hist,
             vendorIncidents = crm.inc
+        )
+    }.combine(batch3Flow) { partial, (kits, kitItems, linked) ->
+        partial.copy(
+            kits = kits,
+            kitItems = kitItems,
+            eventLinkedItems = linked
         )
     }.stateIn(
         scope = viewModelScope,
@@ -391,6 +420,58 @@ class StockViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             repository.deleteVendorIncident(id, vendorId, actor)
             onDone?.invoke()
+        }
+    }
+
+    // ---- GROUP 12 (BATCH 3): KITS & GUEST-COUNT LINKED ITEMS ----
+
+    fun saveKitWithItems(
+        kit: StockKitEntity,
+        items: List<Pair<String, Double>>,
+        itemNotes: Map<String, String> = emptyMap(),
+        actor: String,
+        onDone: ((StockKitEntity) -> Unit)? = null
+    ) {
+        viewModelScope.launch {
+            val saved = repository.saveKitWithItems(kit, items, itemNotes, actor)
+            onDone?.invoke(saved)
+        }
+    }
+
+    fun deleteKit(kitId: String, actor: String, onDone: (() -> Unit)? = null) {
+        viewModelScope.launch {
+            repository.deleteKit(kitId, actor)
+            onDone?.invoke()
+        }
+    }
+
+    fun saveLinkedItem(
+        item: EventLinkedItemEntity,
+        actor: String,
+        onDone: ((EventLinkedItemEntity) -> Unit)? = null
+    ) {
+        viewModelScope.launch {
+            val saved = repository.saveLinkedItem(item, actor)
+            onDone?.invoke(saved)
+        }
+    }
+
+    fun deleteLinkedItem(id: String, actor: String, onDone: (() -> Unit)? = null) {
+        viewModelScope.launch {
+            repository.deleteLinkedItem(id, actor)
+            onDone?.invoke()
+        }
+    }
+
+    fun recalculateLinkedItemsForEvent(
+        eventId: String,
+        newGuestCount: Int,
+        actor: String,
+        onDone: ((Int) -> Unit)? = null
+    ) {
+        viewModelScope.launch {
+            val count = repository.recalculateLinkedItemsForEvent(eventId, newGuestCount, actor)
+            onDone?.invoke(count)
         }
     }
 }

@@ -29,6 +29,8 @@ class StockRepository(context: Context) {
     private val vendorCatalogDao = db.vendorCatalogDao()
     private val priceHistoryDao = db.vendorPriceHistoryDao()
     private val incidentDao = db.vendorIncidentDao()
+    private val kitDao = db.stockKitDao()
+    private val linkedItemDao = db.eventLinkedItemDao()
     private val outboxDao = db.syncOutboxDao()
     private val auditDao = db.auditLogDao()
 
@@ -41,6 +43,9 @@ class StockRepository(context: Context) {
     val vendorCatalog: Flow<List<VendorCatalogItemEntity>> = vendorCatalogDao.observeAll()
     val vendorPriceHistory: Flow<List<VendorPriceHistoryEntity>> = priceHistoryDao.observeAll()
     val vendorIncidents: Flow<List<VendorIncidentEntity>> = incidentDao.observeAll()
+    val kits: Flow<List<StockKitEntity>> = kitDao.observeAllKits()
+    val kitItems: Flow<List<StockKitItemEntity>> = kitDao.observeAllKitItems()
+    val eventLinkedItems: Flow<List<EventLinkedItemEntity>> = linkedItemDao.observeAll()
 
     suspend fun ensureSeeded() {
         val now = System.currentTimeMillis()
@@ -73,6 +78,11 @@ class StockRepository(context: Context) {
         }
         if (incidentDao.countAll() == 0) {
             incidentDao.upsertAll(StockSeedData.starterIncidents(now))
+        }
+        if (kitDao.countKits() == 0) {
+            val (kits, kitItems) = StockSeedData.starterKits(now)
+            kitDao.upsertKits(kits)
+            kitDao.upsertKitItems(kitItems)
         }
     }
 
@@ -672,6 +682,144 @@ class StockRepository(context: Context) {
             "${item.itemName}: Good=$goodQty, Damaged=$damagedQty, Missing=$missingQty",
             actor
         )
+    }
+
+    // ---- GROUP 12 (BATCH 3): KITS / COMBO PACKS & EVENT LINKED ITEMS ----
+
+    suspend fun saveKitWithItems(
+        kit: StockKitEntity,
+        items: List<Pair<String, Double>>, // (stockItemId, defaultQty)
+        itemNotes: Map<String, String> = emptyMap(),
+        actor: String
+    ): StockKitEntity {
+        val now = System.currentTimeMillis()
+        val kitId = kit.id.ifBlank { "kit_${UUID.randomUUID().toString().take(8)}" }
+        val normalized = kit.copy(
+            id = kitId,
+            workspaceId = SeedData.OWNER_WORKSPACE_ID,
+            ownerBusinessId = SeedData.OWNER_BUSINESS_ID,
+            updatedAt = now,
+            updatedBy = actor,
+            syncStatus = SyncStatus.PENDING.name,
+            isDeleted = false,
+            name = kit.name.trim()
+        )
+        kitDao.upsertKit(normalized)
+        kitDao.softDeleteItemsForKit(kitId, now)
+        val entities = items
+            .filter { it.first.isNotBlank() && it.second > 0.0 }
+            .map { (stockId, qty) ->
+                StockKitItemEntity(
+                    id = "ki_${UUID.randomUUID().toString().take(8)}",
+                    workspaceId = SeedData.OWNER_WORKSPACE_ID,
+                    ownerBusinessId = SeedData.OWNER_BUSINESS_ID,
+                    updatedAt = now,
+                    updatedBy = actor,
+                    syncStatus = SyncStatus.PENDING.name,
+                    isDeleted = false,
+                    kitId = kitId,
+                    stockItemId = stockId,
+                    defaultQty = qty,
+                    notes = itemNotes[stockId].orEmpty().trim()
+                )
+            }
+        if (entities.isNotEmpty()) {
+            kitDao.upsertKitItems(entities)
+        }
+        enqueueAndAudit("STOCK_KIT", kitId, "UPSERT", "${normalized.name} (${entities.size} items)", actor)
+        return normalized
+    }
+
+    suspend fun deleteKit(kitId: String, actor: String) {
+        val now = System.currentTimeMillis()
+        kitDao.softDeleteItemsForKit(kitId, now)
+        kitDao.softDeleteKit(kitId, now)
+        enqueueAndAudit("STOCK_KIT", kitId, "DELETE", "Deleted stock kit", actor)
+    }
+
+    suspend fun saveLinkedItem(item: EventLinkedItemEntity, actor: String): EventLinkedItemEntity {
+        val now = System.currentTimeMillis()
+        val normalized = item.copy(
+            id = item.id.ifBlank { "lnk_${UUID.randomUUID().toString().take(8)}" },
+            workspaceId = SeedData.OWNER_WORKSPACE_ID,
+            ownerBusinessId = SeedData.OWNER_BUSINESS_ID,
+            updatedAt = now,
+            updatedBy = actor,
+            syncStatus = SyncStatus.PENDING.name,
+            isDeleted = false
+        )
+        linkedItemDao.upsert(normalized)
+        enqueueAndAudit(
+            "EVENT_LINKED_ITEM",
+            normalized.id,
+            "UPSERT",
+            "Linked ${normalized.stockItemId} (${normalized.ratioPerGuest}/guest)",
+            actor
+        )
+        return normalized
+    }
+
+    suspend fun deleteLinkedItem(id: String, actor: String) {
+        linkedItemDao.softDelete(id, System.currentTimeMillis())
+        enqueueAndAudit("EVENT_LINKED_ITEM", id, "DELETE", "Removed linked item rule", actor)
+    }
+
+    /**
+     * Automatically updates matching EventStockAllocation quantities when guest count changes.
+     * Skips rows where auto-scale is OFF or a manual override is set.
+     * Returns the count of linked items recalculated.
+     */
+    suspend fun recalculateLinkedItemsForEvent(
+        eventId: String,
+        newGuestCount: Int,
+        actor: String
+    ): Int {
+        val linked = linkedItemDao.getForEvent(eventId)
+        if (linked.isEmpty()) return 0
+        val now = System.currentTimeMillis()
+        val eventAllocs = allocDao.observeForEvent(eventId).first()
+        var recalculated = 0
+
+        for (rule in linked) {
+            if (!rule.isAutoScaled || rule.manualOverrideQty != null) continue
+            val raw = newGuestCount.coerceAtLeast(0) * rule.ratioPerGuest
+            val scaledQty = if (rule.roundUpMode == "EXACT") {
+                kotlin.math.round(raw).toInt()
+            } else {
+                kotlin.math.ceil(raw).toInt()
+            }.coerceAtLeast(0)
+
+            recalculated += 1
+            val existingAlloc = eventAllocs.firstOrNull { it.inventoryItemId == rule.stockItemId }
+            if (existingAlloc != null) {
+                val master = inventoryDao.getById(rule.stockItemId)
+                val maxOwn = master?.totalOwnQty ?: existingAlloc.ownAllocatedQty
+                val ownAlloc = scaledQty.coerceAtMost(maxOwn)
+                val rentAlloc = (scaledQty - ownAlloc).coerceAtLeast(0)
+                if (existingAlloc.totalRequiredQty != scaledQty) {
+                    allocDao.upsert(
+                        existingAlloc.copy(
+                            totalRequiredQty = scaledQty,
+                            ownAllocatedQty = ownAlloc,
+                            rentedQty = rentAlloc,
+                            updatedAt = now,
+                            updatedBy = actor,
+                            syncStatus = SyncStatus.PENDING.name
+                        )
+                    )
+                }
+            }
+        }
+        if (recalculated > 0) {
+            enqueueAndAudit(
+                "EVENT_LINKED_ITEM",
+                eventId,
+                "RECALC",
+                "Recalculated $recalculated linked stock item(s) for $newGuestCount guests",
+                actor
+            )
+        }
+        return recalculated
     }
 
     private suspend fun enqueueAndAudit(entityType: String, entityId: String, op: String, summary: String, actor: String) {

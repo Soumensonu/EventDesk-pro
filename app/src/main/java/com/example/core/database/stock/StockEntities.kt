@@ -1,6 +1,7 @@
 package com.example.core.database.stock
 
 import androidx.room.Entity
+import androidx.room.Index
 import androidx.room.PrimaryKey
 
 @Entity(tableName = "inventory_master")
@@ -33,7 +34,9 @@ data class InventoryMasterEntity(
     val cumulativeDispatchedQty: Int = 0,
     val estimatedLifeEvents: Int = 0,
     val totalRevenueEarned: Double = 0.0,
-    val lastAuditDate: Long? = null
+    val lastAuditDate: Long? = null,
+    // Group 12 (Batch 3): Optional QR label override (payload stays deterministic EDP:STK:<id>)
+    val qrCodeLabel: String? = null
 )
 
 @Entity(tableName = "vendors")
@@ -208,4 +211,62 @@ data class VendorIncidentEntity(
     val description: String,
     val photoUri: String?,
     val incidentDate: Long
+)
+
+// ---- GROUP 12 (MARKET-LEADER BATCH 3): KITS / COMBO PACKS & LINKED LINE ITEMS ----
+
+@Entity(
+    tableName = "stock_kits",
+    indices = [Index(value = ["category"]), Index(value = ["isActive"])]
+)
+data class StockKitEntity(
+    @PrimaryKey val id: String,
+    val workspaceId: String,
+    val ownerBusinessId: String,
+    val updatedAt: Long,
+    val updatedBy: String,
+    val syncStatus: String,
+    val isDeleted: Boolean,
+    val name: String,
+    val category: String,
+    val description: String = "",
+    val isActive: Boolean = true
+)
+
+@Entity(
+    tableName = "stock_kit_items",
+    indices = [Index(value = ["kitId"]), Index(value = ["stockItemId"])]
+)
+data class StockKitItemEntity(
+    @PrimaryKey val id: String,
+    val workspaceId: String,
+    val ownerBusinessId: String,
+    val updatedAt: Long,
+    val updatedBy: String,
+    val syncStatus: String,
+    val isDeleted: Boolean,
+    val kitId: String,
+    val stockItemId: String,
+    val defaultQty: Double,
+    val notes: String = ""
+)
+
+@Entity(
+    tableName = "event_linked_items",
+    indices = [Index(value = ["eventId"]), Index(value = ["stockItemId"])]
+)
+data class EventLinkedItemEntity(
+    @PrimaryKey val id: String,
+    val workspaceId: String,
+    val ownerBusinessId: String,
+    val updatedAt: Long,
+    val updatedBy: String,
+    val syncStatus: String,
+    val isDeleted: Boolean,
+    val eventId: String,
+    val stockItemId: String,
+    val ratioPerGuest: Double,
+    val roundUpMode: String = "CEIL", // CEIL | EXACT
+    val isAutoScaled: Boolean = true,
+    val manualOverrideQty: Double? = null
 )

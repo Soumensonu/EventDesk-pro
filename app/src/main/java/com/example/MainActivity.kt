@@ -79,6 +79,14 @@ import com.example.feature.reports.ReportsCenterScreen
 import com.example.feature.stock.ui.GodownAndVendorScreen
 import com.example.feature.stock.ui.StockDataState
 import com.example.feature.stock.ui.StockViewModel
+import com.example.feature.leads.LeadsDataState
+import com.example.feature.leads.LeadsScreen
+import com.example.feature.leads.LeadsViewModel
+import com.example.feature.proof.ProofDataState
+import com.example.feature.proof.ProofViewModel
+import com.example.feature.team.TeamPlanningDataState
+import com.example.feature.team.TeamPlanningScreen
+import com.example.feature.team.TeamPlanningViewModel
 import com.example.feature.sync.EvtsyncImportPreviewDialog
 import com.example.feature.sync.SyncHubSheet
 import com.example.feature.sync.SyncHubUiState
@@ -116,6 +124,11 @@ class MainActivity : ComponentActivity() {
             val financeViewModel: FinanceViewModel = viewModel()
             val syncViewModel: SyncHubViewModel = viewModel()
             val opsViewModel: OpsViewModel = viewModel()
+            val teamViewModel: TeamPlanningViewModel = viewModel()
+            val leadsViewModel: LeadsViewModel = viewModel()
+            val proofViewModel: ProofViewModel = viewModel()
+            val scheduleViewModel: com.example.feature.timeline.ScheduleViewModel = viewModel()
+            val batch5ViewModel: com.example.feature.passes.Batch5ViewModel = viewModel()
             val state by viewModel.uiState.collectAsStateWithLifecycle()
             val cateringState by cateringViewModel.state.collectAsStateWithLifecycle()
             val stockState by stockViewModel.state.collectAsStateWithLifecycle()
@@ -123,6 +136,11 @@ class MainActivity : ComponentActivity() {
             val financeState by financeViewModel.state.collectAsStateWithLifecycle()
             val syncState by syncViewModel.state.collectAsStateWithLifecycle()
             val opsState by opsViewModel.state.collectAsStateWithLifecycle()
+            val teamState by teamViewModel.state.collectAsStateWithLifecycle()
+            val leadsState by leadsViewModel.state.collectAsStateWithLifecycle()
+            val proofState by proofViewModel.state.collectAsStateWithLifecycle()
+            val scheduleState by scheduleViewModel.state.collectAsStateWithLifecycle()
+            val batch5State by batch5ViewModel.state.collectAsStateWithLifecycle()
             val incomingUri by pendingImportUri
 
             EventDeskTheme(darkTheme = state.prefs.isDarkTheme) {
@@ -134,6 +152,11 @@ class MainActivity : ComponentActivity() {
                     financeViewModel = financeViewModel,
                     syncViewModel = syncViewModel,
                     opsViewModel = opsViewModel,
+                    teamViewModel = teamViewModel,
+                    leadsViewModel = leadsViewModel,
+                    proofViewModel = proofViewModel,
+                    scheduleViewModel = scheduleViewModel,
+                    batch5ViewModel = batch5ViewModel,
                     state = state,
                     cateringState = cateringState,
                     stockState = stockState,
@@ -141,6 +164,11 @@ class MainActivity : ComponentActivity() {
                     financeState = financeState,
                     syncState = syncState,
                     opsState = opsState,
+                    teamState = teamState,
+                    leadsState = leadsState,
+                    proofState = proofState,
+                    scheduleState = scheduleState,
+                    batch5State = batch5State,
                     incomingImportUri = incomingUri,
                     onConsumeImportUri = { pendingImportUri.value = null }
                 )
@@ -171,6 +199,11 @@ private fun EventDeskRoot(
     financeViewModel: FinanceViewModel,
     syncViewModel: SyncHubViewModel,
     opsViewModel: OpsViewModel,
+    teamViewModel: TeamPlanningViewModel,
+    leadsViewModel: LeadsViewModel,
+    proofViewModel: ProofViewModel,
+    scheduleViewModel: com.example.feature.timeline.ScheduleViewModel,
+    batch5ViewModel: com.example.feature.passes.Batch5ViewModel,
     state: com.example.features.workspace.EventDeskUiState,
     cateringState: CateringDataState,
     stockState: StockDataState,
@@ -178,6 +211,11 @@ private fun EventDeskRoot(
     financeState: FinanceDataState,
     syncState: SyncHubUiState,
     opsState: OpsDataState,
+    teamState: TeamPlanningDataState,
+    leadsState: LeadsDataState,
+    proofState: ProofDataState,
+    scheduleState: com.example.feature.timeline.ScheduleDataState,
+    batch5State: com.example.feature.passes.Batch5DataState,
     incomingImportUri: Uri?,
     onConsumeImportUri: () -> Unit
 ) {
@@ -189,6 +227,9 @@ private fun EventDeskRoot(
     var maintenanceStartOnExpiry by remember { mutableStateOf(false) }
     var showClientsOverlay by remember { mutableStateOf(false) }
     var showReportsOverlay by remember { mutableStateOf(false) }
+    var showTeamPlanningOverlay by remember { mutableStateOf(false) }
+    var showLeadsOverlay by remember { mutableStateOf(false) }
+    var leadsInitialFilter by remember { mutableStateOf("All") }
     var showAiAssistantOverlay by remember { mutableStateOf(false) }
     var showAiSettingsOverlay by remember { mutableStateOf(false) }
     var aiConfigRevision by remember { mutableIntStateOf(0) }
@@ -196,6 +237,9 @@ private fun EventDeskRoot(
     val drawerState = rememberDrawerState(initialValue = DrawerValue.Closed)
     val drawerScope = rememberCoroutineScope()
     val appContext = LocalContext.current
+    var guideDismissed by remember(appContext) {
+        mutableStateOf(com.example.ui.components.OnboardingGuidePrefs.isDismissed(appContext))
+    }
     val aiConfigStore = remember(appContext) { AiConfigStore(appContext) }
     val aiSnapshot = remember(aiConfigRevision) { aiConfigStore.loadSnapshot() }
     val aiReady = aiSnapshot.isEnabled && aiSnapshot.hasApiKey && aiSnapshot.selectedModelId.isNotBlank()
@@ -275,6 +319,8 @@ private fun EventDeskRoot(
 
     val activeDrawerDestination = when {
         showAiAssistantOverlay -> DrawerDestination.AI_ASSISTANT
+        showLeadsOverlay -> DrawerDestination.LEADS_QUOTES
+        showTeamPlanningOverlay -> DrawerDestination.TEAM_PLANNING
         showReportsOverlay -> DrawerDestination.REPORTS_CENTER
         showClientsOverlay -> DrawerDestination.CLIENT_DIRECTORY
         showMaintenanceOverlay -> DrawerDestination.MAINTENANCE_SERVICE
@@ -294,6 +340,8 @@ private fun EventDeskRoot(
         !showMaintenanceOverlay &&
         !showClientsOverlay &&
         !showReportsOverlay &&
+        !showTeamPlanningOverlay &&
+        !showLeadsOverlay &&
         !showAiAssistantOverlay &&
         !showAiSettingsOverlay &&
         selectedVendorProfileId == null
@@ -321,6 +369,7 @@ private fun EventDeskRoot(
                 pendingApprovalsCount = totalPendingPettyCash,
                 vehicleExpiryAlertsCount = opsState.complianceAlertCount(),
                 pendingSyncCount = state.pendingOutboxCount,
+                overdueFollowUpsCount = leadsState.overdueFollowUps.size,
                 isOwner = state.isOwner,
                 privacyMasked = state.prefs.privacyMasked || !state.isOwner,
                 isDarkTheme = state.prefs.isDarkTheme,
@@ -331,6 +380,8 @@ private fun EventDeskRoot(
                     showMaintenanceOverlay = false
                     showClientsOverlay = false
                     showReportsOverlay = false
+                    showTeamPlanningOverlay = false
+                    showLeadsOverlay = false
                     selectedVendorProfileId = null
                     showSyncHubSheet = false
                     showAiAssistantOverlay = false
@@ -338,7 +389,11 @@ private fun EventDeskRoot(
                     when (dest) {
                         DrawerDestination.CONTROL_ROOM -> viewModel.selectBottomTab(BottomNavDestination.HOME)
                         DrawerDestination.EVENTS -> viewModel.selectBottomTab(BottomNavDestination.EVENTS)
-                        DrawerDestination.TEAM_PLANNING -> viewModel.showToast("Team Planning is coming next — shift rosters & task assignments.")
+                        DrawerDestination.LEADS_QUOTES -> {
+                            leadsInitialFilter = "All"
+                            showLeadsOverlay = true
+                        }
+                        DrawerDestination.TEAM_PLANNING -> showTeamPlanningOverlay = true
                         DrawerDestination.RECIPE_STUDIO -> viewModel.openRecipeStudio(state.currentScreen)
                         DrawerDestination.GODOWN_STOCK -> viewModel.selectBottomTab(BottomNavDestination.STOCK)
                         DrawerDestination.MAINTENANCE_SERVICE -> {
@@ -426,7 +481,8 @@ private fun EventDeskRoot(
                                                     showMaintenanceOverlay = true
                                                 },
                                                 onToast = viewModel::showToast,
-                                                vendorTabRequestToken = vendorTabRequestToken
+                                                vendorTabRequestToken = vendorTabRequestToken,
+                                                businessName = "EventDesk Pro"
                                             )
                                             BottomNavDestination.EVENTS -> {
                                                 val assigned = listOfNotNull(state.supervisorAssignedEvent)
@@ -492,7 +548,32 @@ private fun EventDeskRoot(
                                                 liveClientDues = seasonFinance.totalClientDues.takeIf { state.events.isNotEmpty() },
                                                 liveVendorPayables = seasonFinance.totalVendorPayables.takeIf { state.events.isNotEmpty() },
                                                 liveCollectionRatio = seasonFinance.collectionRatio.takeIf { state.events.isNotEmpty() },
-                                                liveNetProfitLoss = seasonFinance.netProfitLoss.takeIf { state.events.isNotEmpty() }
+                                                liveNetProfitLoss = seasonFinance.netProfitLoss.takeIf { state.events.isNotEmpty() },
+                                                overdueFollowUpsCount = leadsState.overdueFollowUps.size,
+                                                onOpenOverdueLeads = {
+                                                    leadsInitialFilter = "Follow-Up"
+                                                    showLeadsOverlay = true
+                                                },
+                                                showOnboardingGuide = !guideDismissed,
+                                                onDismissOnboardingGuide = {
+                                                    guideDismissed = true
+                                                    com.example.ui.components.OnboardingGuidePrefs.setDismissed(appContext, true)
+                                                },
+                                                onGuideStock = { viewModel.selectBottomTab(BottomNavDestination.STOCK) },
+                                                onGuideEvents = { viewModel.selectBottomTab(BottomNavDestination.EVENTS) },
+                                                onGuideTeamAi = { showAiAssistantOverlay = true },
+                                                chartBuckets = if (state.isOwner) {
+                                                    remember(financeState.ledgerEntries, seasonFinance.totalReceivable, seasonFinance.totalOperatingCost) {
+                                                        com.example.ui.components.buildLast6MonthsBuckets(
+                                                            ledgerEntries = financeState.ledgerEntries,
+                                                            fallbackTotalRevenue = seasonFinance.totalReceivable,
+                                                            fallbackTotalExpense = seasonFinance.totalOperatingCost
+                                                        )
+                                                    }
+                                                } else emptyList(),
+                                                chartTotalCollected = seasonFinance.totalCollected.takeIf { state.events.isNotEmpty() },
+                                                chartTotalPendingDues = seasonFinance.totalClientDues.takeIf { state.events.isNotEmpty() },
+                                                chartNetProfit = seasonFinance.netProfitLoss.takeIf { state.events.isNotEmpty() }
                                             )
                                             BottomNavDestination.EVENTS -> EventsListScreen(
                                                 state = state,
@@ -513,7 +594,8 @@ private fun EventDeskRoot(
                                                     showMaintenanceOverlay = true
                                                 },
                                                 onToast = viewModel::showToast,
-                                                vendorTabRequestToken = vendorTabRequestToken
+                                                vendorTabRequestToken = vendorTabRequestToken,
+                                                businessName = "EventDesk Pro"
                                             )
                                             BottomNavDestination.LEDGER -> LedgerHubScreen(
                                                 state = state,
@@ -584,6 +666,14 @@ private fun EventDeskRoot(
                                 logisticsViewModel = logisticsViewModel,
                                 financeState = financeState,
                                 financeViewModel = financeViewModel,
+                                teamState = teamState,
+                                teamViewModel = teamViewModel,
+                                proofState = proofState,
+                                proofViewModel = proofViewModel,
+                                scheduleState = scheduleState,
+                                scheduleViewModel = scheduleViewModel,
+                                batch5State = batch5State,
+                                batch5ViewModel = batch5ViewModel,
                                 masterLibrary = state.masterLibrary,
                                 ownGodownGloballyEnabled = ownGodownEnabled,
                                 businessName = "EventDesk Pro",
@@ -671,6 +761,13 @@ private fun EventDeskRoot(
                             onOpenClients = { showClientsOverlay = true },
                             onOpenReportsCenter = { showReportsOverlay = true },
                             onOpenAiSettings = { showAiSettingsOverlay = true },
+                            onReopenGuide = {
+                                guideDismissed = false
+                                com.example.ui.components.OnboardingGuidePrefs.setDismissed(appContext, false)
+                                viewModel.navigateBackToMain()
+                                viewModel.selectBottomTab(BottomNavDestination.HOME)
+                                viewModel.showToast("Quick Start Guide restored on dashboard")
+                            },
                             aiReady = aiReady,
                             isCheckingUpdates = isCheckingUpdates,
                             activeEventsCount = state.events.size,
@@ -764,7 +861,23 @@ private fun EventDeskRoot(
                     editingEvent = editing,
                     categories = state.masterLibrary.filter { it.type == "CATEGORY" },
                     enabledGlobalModules = state.enabledGlobalModules,
-                    onSave = viewModel::saveOrCreateEvent,
+                    onSave = { editingId, title, catId, catLabel, cName, cPhone, venue, sDate, eDate, gCount, budget, mods, subs ->
+                        val prevGuests = editing?.guestCount
+                        viewModel.saveOrCreateEvent(
+                            editingId, title, catId, catLabel, cName, cPhone, venue, sDate, eDate, gCount, budget, mods, subs
+                        )
+                        if (editingId != null && prevGuests != null && prevGuests != gCount) {
+                            stockViewModel.recalculateLinkedItemsForEvent(
+                                eventId = editingId,
+                                newGuestCount = gCount,
+                                actor = state.activeWorkspaceCode
+                            ) { count ->
+                                if (count > 0) {
+                                    viewModel.showToast("Guest count updated — $count linked stock item${if (count == 1) "" else "s"} recalculated")
+                                }
+                            }
+                        }
+                    },
                     onDismiss = viewModel::closeCreateEventSheet
                 )
             }
@@ -831,7 +944,12 @@ private fun EventDeskRoot(
                     activeActorCode = state.activeWorkspaceCode,
                     initialTabIsExpiry = maintenanceStartOnExpiry,
                     onToast = viewModel::showToast,
-                    onBack = { showMaintenanceOverlay = false }
+                    onBack = { showMaintenanceOverlay = false },
+                    proofState = proofState,
+                    proofViewModel = proofViewModel,
+                    batch5State = batch5State,
+                    batch5ViewModel = batch5ViewModel,
+                    allEvents = state.events
                 )
             }
 
@@ -868,6 +986,49 @@ private fun EventDeskRoot(
                 )
             }
 
+            if (showTeamPlanningOverlay) {
+                TeamPlanningScreen(
+                    teamState = teamState,
+                    teamViewModel = teamViewModel,
+                    allEvents = state.events,
+                    businessName = "EventDesk Pro",
+                    businessId = SeedData.OWNER_BUSINESS_ID,
+                    isOwner = state.isOwner,
+                    privacyMasked = state.prefs.privacyMasked || !state.isOwner,
+                    shareLanguage = state.prefs.shareLanguage,
+                    activeActorCode = state.activeWorkspaceCode,
+                    onOpenEvent = { evId ->
+                        showTeamPlanningOverlay = false
+                        viewModel.openEventWorkspace(evId)
+                    },
+                    onToast = viewModel::showToast,
+                    onBack = { showTeamPlanningOverlay = false }
+                )
+            }
+
+            if (showLeadsOverlay) {
+                LeadsScreen(
+                    leadsState = leadsState,
+                    leadsViewModel = leadsViewModel,
+                    enabledGlobalModules = state.enabledGlobalModules,
+                    businessName = "EventDesk Pro",
+                    businessId = SeedData.OWNER_BUSINESS_ID,
+                    isOwner = state.isOwner,
+                    privacyMasked = state.prefs.privacyMasked || !state.isOwner,
+                    shareLanguage = state.prefs.shareLanguage,
+                    activeActorCode = state.activeWorkspaceCode,
+                    initialStageFilter = leadsInitialFilter,
+                    onOpenEvent = { evId ->
+                        showLeadsOverlay = false
+                        viewModel.openEventWorkspace(evId)
+                    },
+                    onToast = viewModel::showToast,
+                    onBack = { showLeadsOverlay = false },
+                    proofState = proofState,
+                    proofViewModel = proofViewModel
+                )
+            }
+
             if (showAiAssistantOverlay) {
                 EventDeskAiAssistantScreen(
                     state = state,
@@ -881,6 +1042,11 @@ private fun EventDeskRoot(
                     cateringViewModel = cateringViewModel,
                     opsViewModel = opsViewModel,
                     financeViewModel = financeViewModel,
+                    teamState = teamState,
+                    leadsState = leadsState,
+                    leadsViewModel = leadsViewModel,
+                    scheduleState = scheduleState,
+                    batch5State = batch5State,
                     onOpenAiSettings = { showAiSettingsOverlay = true },
                     onBack = { showAiAssistantOverlay = false },
                     onToast = viewModel::showToast

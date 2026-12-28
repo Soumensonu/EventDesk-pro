@@ -20,6 +20,7 @@ enum class AiActionType(val label: String, val ownerOnly: Boolean = false, val i
     CREATE_VENDOR("Create Vendor"),
     DRAFT_WHATSAPP_MESSAGE("Draft WhatsApp Message"),
     CREATE_MAINTENANCE_LOG("Log Maintenance / Service"),
+    CREATE_LEAD("Create Lead Inquiry"),
     ADD_EXPENSE("Add Expense", ownerOnly = true),
     RECORD_PAYMENT("Record Payment", ownerOnly = true),
     DELETE_RECORD("Delete Record", isDelete = true)

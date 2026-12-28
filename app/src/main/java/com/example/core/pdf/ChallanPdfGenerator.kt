@@ -11,6 +11,8 @@ import android.text.Layout
 import android.text.StaticLayout
 import android.text.TextPaint
 import androidx.core.content.FileProvider
+import com.example.core.database.proof.DocumentSignatureEntity
+import com.example.core.database.proof.ProofPhotoEntity
 import com.example.core.database.stock.ChallanEntity
 import com.example.core.database.stock.ChallanItemEntity
 import com.example.core.i18n.AppLanguage
@@ -43,7 +45,9 @@ object ChallanPdfGenerator {
         venue: String,
         challan: ChallanEntity,
         items: List<ChallanItemEntity>,
-        language: AppLanguage
+        language: AppLanguage,
+        signatures: List<DocumentSignatureEntity> = emptyList(),
+        proofPhotos: List<ProofPhotoEntity> = emptyList()
     ): File {
         val labels = ChallanPdfLocalization.labelsFor(language)
         val type = runCatching { ChallanType.valueOf(challan.challanType) }.getOrDefault(ChallanType.OWN_DISPATCH)
@@ -214,8 +218,17 @@ object ChallanPdfGenerator {
         val rightSig = RectF(MARGIN + sigWidth + 24f, sigTop, PAGE_WIDTH - MARGIN, sigTop + 72f)
         canvas.drawRoundRect(leftSig, 6f, 6f, strokePaint)
         canvas.drawRoundRect(rightSig, 6f, 6f, strokePaint)
-        drawStaticCell(canvas, labels.handedOverBy, leftSig.left + 10f, leftSig.bottom - 20f, (sigWidth - 20f).toInt(), labelPaint)
-        drawStaticCell(canvas, labels.receivedBy, rightSig.left + 10f, rightSig.bottom - 20f, (sigWidth - 20f).toInt(), labelPaint)
+
+        val handedOverSig = signatures.firstOrNull {
+            it.signerRole.equals("Storekeeper", true) || it.signerRole.equals("Supervisor", true)
+        } ?: signatures.firstOrNull()
+        val receivedBySig = signatures.firstOrNull {
+            it.id != handedOverSig?.id &&
+                (it.signerRole.equals("Vendor", true) || it.signerRole.equals("Client", true))
+        } ?: signatures.firstOrNull { it.id != handedOverSig?.id }
+
+        PdfProofRenderer.drawSignatureInBox(canvas, leftSig, handedOverSig, labels.handedOverBy, labelPaint)
+        PdfProofRenderer.drawSignatureInBox(canvas, rightSig, receivedBySig, labels.receivedBy, labelPaint)
 
         // Footer
         val footerPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -226,6 +239,18 @@ object ChallanPdfGenerator {
         canvas.drawText(labels.footerNote, PAGE_WIDTH / 2f, PAGE_HEIGHT - 28f, footerPaint)
 
         pdf.finishPage(page)
+
+        // Append trailing Visual Proof Annex page(s) when proof photos exist
+        PdfProofRenderer.appendVisualProofAnnexPages(
+            pdf = pdf,
+            startPageNumber = 2,
+            documentTitle = "${challan.challanNumber} • ${eventTitle.take(28)}",
+            businessName = businessName,
+            photos = proofPhotos,
+            pageWidth = PAGE_WIDTH,
+            pageHeight = PAGE_HEIGHT,
+            margin = MARGIN
+        )
 
         val dir = File(context.cacheDir, "challans").apply { mkdirs() }
         val file = File(dir, "${challan.challanNumber}_${language.code}.pdf")

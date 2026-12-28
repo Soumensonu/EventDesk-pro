@@ -37,10 +37,17 @@ import androidx.compose.material.icons.rounded.Inventory2
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.Outbox
 import androidx.compose.material.icons.rounded.Phone
+import androidx.compose.material.icons.rounded.QrCode2
+import androidx.compose.material.icons.rounded.QrCodeScanner
 import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material.icons.rounded.Storefront
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material.icons.rounded.WarningAmber
+import androidx.compose.ui.platform.LocalContext
+import com.example.core.database.stock.StockKitEntity
+import com.example.core.pdf.QrLabelPdfGenerator
+import com.example.core.pdf.QrLabelSpec
+import com.example.feature.stock.qr.QrScannerDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
@@ -101,6 +108,7 @@ import java.util.Locale
 private enum class StockHubTab(val label: String) {
     RETURNABLE("Reusable Items"),
     CONSUMABLES("Disposable / Fuel"),
+    KITS("Kits"),
     RATE_CHARTS("Rate Charts"),
     VENDORS("Vendors")
 }
@@ -130,8 +138,10 @@ fun GodownAndVendorScreen(
     onOpenMaintenance: (() -> Unit)? = null,
     onToast: (String) -> Unit,
     vendorTabRequestToken: Int = 0,
+    businessName: String = "EventDesk Pro",
     modifier: Modifier = Modifier
 ) {
+    val context = LocalContext.current
     val tokens = EventDeskTokens.current
     var activeTab by remember(ownGodownGloballyEnabled) {
         mutableStateOf(if (ownGodownGloballyEnabled) StockHubTab.RETURNABLE else StockHubTab.VENDORS)
@@ -154,6 +164,10 @@ fun GodownAndVendorScreen(
     var consumableOutTarget by remember { mutableStateOf<InventoryMasterEntity?>(null) }
     var quickRateTarget by remember { mutableStateOf<InventoryMasterEntity?>(null) }
     var showConsumableRateChart by remember { mutableStateOf(false) }
+    var showQrScanner by remember { mutableStateOf(false) }
+    var qrPreviewSpec by remember { mutableStateOf<QrLabelSpec?>(null) }
+    var showCreateKitDialog by remember { mutableStateOf(false) }
+    var editingKit by remember { mutableStateOf<StockKitEntity?>(null) }
 
     val now = remember(stockState.allocations) { System.currentTimeMillis() }
     val eventNamesById = remember(allEvents) { allEvents.associate { it.id to it.title } }
@@ -203,6 +217,19 @@ fun GodownAndVendorScreen(
                     )
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Surface(
+                        onClick = { showQrScanner = true },
+                        shape = RoundedCornerShape(14.dp),
+                        color = tokens.goldAccent.copy(alpha = 0.16f),
+                        border = BorderStroke(1.dp, tokens.glassBorder),
+                        modifier = Modifier
+                            .minimumInteractiveComponentSize()
+                            .testTag("stock_scan_qr_button")
+                    ) {
+                        Box(modifier = Modifier.padding(10.dp), contentAlignment = Alignment.Center) {
+                            Icon(Icons.Rounded.QrCodeScanner, contentDescription = "Scan Stock or Kit QR", tint = tokens.goldText, modifier = Modifier.size(18.dp))
+                        }
+                    }
                     if (onOpenMaintenance != null) {
                         Surface(
                             onClick = onOpenMaintenance,
@@ -314,43 +341,154 @@ fun GodownAndVendorScreen(
         // Quick Action Bar for Returnable & One-Time tabs
         if (ownGodownGloballyEnabled && (activeTab == StockHubTab.RETURNABLE || activeTab == StockHubTab.CONSUMABLES)) {
             item {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    GoldPrimaryButton(
-                        text = "+ Stock In",
-                        onClick = {
-                            val list = if (activeTab == StockHubTab.CONSUMABLES) consumableItems else returnableItems
-                            dialogInitialItemId = list.firstOrNull()?.id
-                            showStockInDialog = true
-                        },
-                        modifier = Modifier
-                            .weight(1f)
-                            .testTag("stock_in_button")
-                    )
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        GoldPrimaryButton(
+                            text = "+ Stock In",
+                            onClick = {
+                                val list = if (activeTab == StockHubTab.CONSUMABLES) consumableItems else returnableItems
+                                dialogInitialItemId = list.firstOrNull()?.id
+                                showStockInDialog = true
+                            },
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("stock_in_button")
+                        )
+                        OutlinedButton(
+                            onClick = {
+                                val list = if (activeTab == StockHubTab.CONSUMABLES) consumableItems else returnableItems
+                                dialogInitialItemId = list.firstOrNull()?.id
+                                showAuditDialog = true
+                            },
+                            shape = RoundedCornerShape(14.dp),
+                            border = BorderStroke(1.dp, tokens.goldAccent.copy(alpha = 0.6f)),
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(48.dp)
+                                .testTag("physical_audit_button")
+                        ) {
+                            Icon(Icons.Rounded.FactCheck, contentDescription = null, tint = tokens.goldText, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text("Physical Audit", color = tokens.goldText, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
+                    }
                     OutlinedButton(
                         onClick = {
                             val list = if (activeTab == StockHubTab.CONSUMABLES) consumableItems else returnableItems
-                            dialogInitialItemId = list.firstOrNull()?.id
-                            showAuditDialog = true
+                            val specs = list.map { QrLabelSpec.forItem(it) }
+                            runCatching {
+                                val file = QrLabelPdfGenerator.generateLabelSheetPdf(
+                                    context = context,
+                                    businessName = businessName,
+                                    labels = specs,
+                                    filePrefix = "stock_qr_sheet"
+                                )
+                                QrLabelPdfGenerator.sharePdf(context, file, "$businessName QR Label Sheet")
+                            }.onFailure {
+                                onToast("Could not export QR PDF: ${it.localizedMessage}")
+                            }
                         },
                         shape = RoundedCornerShape(14.dp),
-                        border = BorderStroke(1.dp, tokens.goldAccent.copy(alpha = 0.6f)),
+                        border = BorderStroke(1.dp, tokens.glassBorder),
                         modifier = Modifier
-                            .weight(1f)
+                            .fillMaxWidth()
                             .height(48.dp)
-                            .testTag("physical_audit_button")
+                            .testTag("export_qr_sheet_button")
                     ) {
-                        Icon(Icons.Rounded.FactCheck, contentDescription = null, tint = tokens.goldText, modifier = Modifier.size(16.dp))
+                        Icon(Icons.Rounded.QrCode2, contentDescription = null, tint = tokens.goldText, modifier = Modifier.size(16.dp))
                         Spacer(Modifier.width(6.dp))
-                        Text("Physical Audit", color = tokens.goldText, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text("Export Label Sheet PDF", color = tokens.goldText, fontWeight = FontWeight.SemiBold)
                     }
                 }
             }
         }
 
         when (activeTab) {
+            StockHubTab.KITS -> {
+                item {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        GoldPrimaryButton(
+                            text = "+ Create Kit",
+                            onClick = {
+                                editingKit = null
+                                showCreateKitDialog = true
+                            },
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("create_kit_button")
+                        )
+                        OutlinedButton(
+                            onClick = {
+                                val specs = stockState.kits.map { kit ->
+                                    QrLabelSpec.forKit(kit, stockState.itemsForKit(kit.id).size)
+                                }
+                                runCatching {
+                                    val file = QrLabelPdfGenerator.generateLabelSheetPdf(
+                                        context = context,
+                                        businessName = businessName,
+                                        labels = specs,
+                                        filePrefix = "kit_qr_sheet"
+                                    )
+                                    QrLabelPdfGenerator.sharePdf(context, file, "$businessName Kit QR Labels")
+                                }.onFailure {
+                                    onToast("Could not export Kit QR PDF: ${it.localizedMessage}")
+                                }
+                            },
+                            shape = RoundedCornerShape(14.dp),
+                            border = BorderStroke(1.dp, tokens.glassBorder),
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(48.dp)
+                                .testTag("export_kit_qr_sheet_button")
+                        ) {
+                            Icon(Icons.Rounded.QrCode2, contentDescription = null, tint = tokens.goldText, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text("Label Sheet PDF", color = tokens.goldText, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
+                    }
+                }
+
+                if (stockState.kits.isEmpty()) {
+                    item {
+                        GlassCard(cornerRadius = 18.dp, contentPadding = PaddingValues(18.dp)) {
+                            Text("No reusable kits created yet.", style = EventDeskTypography.titleMedium, color = tokens.textPrimary)
+                            Spacer(Modifier.height(4.dp))
+                            Text(
+                                "Bundle frequently dispatched items (like a Buffet Kit or DJ Light Kit) to dispatch in 1 tap on any Challan.",
+                                style = EventDeskTypography.bodyMedium,
+                                color = tokens.textMuted
+                            )
+                        }
+                    }
+                } else {
+                    items(stockState.kits, key = { it.id }) { kit ->
+                        StockKitCard(
+                            kit = kit,
+                            stockState = stockState,
+                            isOwner = isOwner,
+                            privacyMasked = privacyMasked,
+                            onEdit = {
+                                editingKit = kit
+                                showCreateKitDialog = true
+                            },
+                            onPrintQr = {
+                                qrPreviewSpec = QrLabelSpec.forKit(kit, stockState.itemsForKit(kit.id).size)
+                            },
+                            onDelete = {
+                                viewModel.deleteKit(kit.id, activeActorCode) {
+                                    onToast("Deleted ${kit.name}")
+                                }
+                            }
+                        )
+                    }
+                }
+            }
             StockHubTab.RETURNABLE -> {
                 if (!ownGodownGloballyEnabled) {
                     item { GodownDisabledCard(isOwner, onOpenModuleStudio) }
@@ -436,6 +574,9 @@ fun GodownAndVendorScreen(
                                         style = EventDeskTypography.labelSmall,
                                         color = tokens.textMuted
                                     )
+                                }
+                                IconButton(onClick = { qrPreviewSpec = QrLabelSpec.forItem(item) }) {
+                                    Icon(Icons.Rounded.QrCode2, contentDescription = "Print QR for ${item.itemName}", tint = tokens.goldText, modifier = Modifier.size(18.dp))
                                 }
                                 IconButton(
                                     onClick = {
@@ -636,6 +777,9 @@ fun GodownAndVendorScreen(
                                         style = EventDeskTypography.labelSmall,
                                         color = tokens.textMuted
                                     )
+                                }
+                                IconButton(onClick = { qrPreviewSpec = QrLabelSpec.forItem(item) }) {
+                                    Icon(Icons.Rounded.QrCode2, contentDescription = "Print QR for ${item.itemName}", tint = tokens.goldText, modifier = Modifier.size(18.dp))
                                 }
                                 IconButton(onClick = { editingItem = item }) {
                                     Icon(Icons.Rounded.Edit, contentDescription = "Edit ${item.itemName}", tint = tokens.goldAccent, modifier = Modifier.size(18.dp))
@@ -1044,6 +1188,130 @@ fun GodownAndVendorScreen(
                 onDismiss = { quickRateTarget = null }
             )
         }
+    }
+
+    if (showQrScanner) {
+        QrScannerDialog(
+            stockState = stockState,
+            onDismiss = { showQrScanner = false },
+            onViewItem = { item -> editingItem = item },
+            onViewKit = { kit ->
+                editingKit = kit
+                showCreateKitDialog = true
+            },
+            onAddItemToChallan = { item, qty ->
+                val targetEvent = allEvents.firstOrNull()
+                if (targetEvent != null) {
+                    val nowMs = System.currentTimeMillis()
+                    val alloc = com.example.core.database.stock.EventStockAllocationEntity(
+                        id = "",
+                        workspaceId = SeedData.OWNER_WORKSPACE_ID,
+                        ownerBusinessId = SeedData.OWNER_BUSINESS_ID,
+                        updatedAt = nowMs,
+                        updatedBy = activeActorCode,
+                        syncStatus = SyncStatus.PENDING.name,
+                        isDeleted = false,
+                        eventId = targetEvent.id,
+                        subEventId = null,
+                        inventoryItemId = item.id,
+                        itemName = item.itemName,
+                        totalRequiredQty = qty,
+                        ownAllocatedQty = qty.coerceAtMost(item.totalOwnQty),
+                        rentedQty = (qty - item.totalOwnQty).coerceAtLeast(0),
+                        vendorId = null,
+                        vendorName = "",
+                        dispatchDate = nowMs,
+                        eventDate = nowMs,
+                        returnDate = nowMs + AvailabilityEngine.ONE_DAY_MS,
+                        cleaningBufferDays = 1,
+                        agreedVendorRate = item.defaultRentalRate,
+                        pricingBasis = com.example.feature.stock.domain.PricingBasis.PER_EVENT.name,
+                        returnDeadline = nowMs + AvailabilityEngine.ONE_DAY_MS,
+                        status = com.example.feature.stock.domain.AllocationStatus.PLANNED.name
+                    )
+                    viewModel.saveAllocation(alloc, activeActorCode) {
+                        onToast("Added $qty ${item.unit} of ${item.itemName} to ${targetEvent.title}")
+                    }
+                } else {
+                    onToast("Create an event first to dispatch ${item.itemName}")
+                }
+            },
+            onAddKitToChallan = { kit ->
+                val targetEvent = allEvents.firstOrNull()
+                if (targetEvent != null) {
+                    val kitItems = stockState.itemsForKit(kit.id)
+                    val nowMs = System.currentTimeMillis()
+                    kitItems.forEach { ki ->
+                        val master = stockState.inventoryById(ki.stockItemId) ?: return@forEach
+                        val qty = kotlin.math.ceil(ki.defaultQty).toInt().coerceAtLeast(1)
+                        viewModel.saveAllocation(
+                            com.example.core.database.stock.EventStockAllocationEntity(
+                                id = "",
+                                workspaceId = SeedData.OWNER_WORKSPACE_ID,
+                                ownerBusinessId = SeedData.OWNER_BUSINESS_ID,
+                                updatedAt = nowMs,
+                                updatedBy = activeActorCode,
+                                syncStatus = SyncStatus.PENDING.name,
+                                isDeleted = false,
+                                eventId = targetEvent.id,
+                                subEventId = null,
+                                inventoryItemId = master.id,
+                                itemName = master.itemName,
+                                totalRequiredQty = qty,
+                                ownAllocatedQty = qty.coerceAtMost(master.totalOwnQty),
+                                rentedQty = (qty - master.totalOwnQty).coerceAtLeast(0),
+                                vendorId = null,
+                                vendorName = "",
+                                dispatchDate = nowMs,
+                                eventDate = nowMs,
+                                returnDate = nowMs + AvailabilityEngine.ONE_DAY_MS,
+                                cleaningBufferDays = 1,
+                                agreedVendorRate = master.defaultRentalRate,
+                                pricingBasis = com.example.feature.stock.domain.PricingBasis.PER_EVENT.name,
+                                returnDeadline = nowMs + AvailabilityEngine.ONE_DAY_MS,
+                                status = com.example.feature.stock.domain.AllocationStatus.PLANNED.name
+                            ),
+                            activeActorCode
+                        )
+                    }
+                    onToast("Queued ${kit.name} (${kitItems.size} items) for ${targetEvent.title}")
+                } else {
+                    onToast("Create an event first to dispatch ${kit.name}")
+                }
+            },
+            onLogRepairOrLost = { item ->
+                dialogInitialItemId = item.id
+                showAuditDialog = true
+            }
+        )
+    }
+
+    qrPreviewSpec?.let { spec ->
+        QrPreviewDialog(
+            spec = spec,
+            businessName = businessName,
+            onDismiss = { qrPreviewSpec = null },
+            onToast = onToast
+        )
+    }
+
+    if (showCreateKitDialog) {
+        CreateEditKitDialog(
+            existingKit = editingKit,
+            stockState = stockState,
+            actor = activeActorCode,
+            onDismiss = {
+                showCreateKitDialog = false
+                editingKit = null
+            },
+            onSave = { kit, items ->
+                viewModel.saveKitWithItems(kit, items, actor = activeActorCode) { saved ->
+                    onToast("Saved kit: ${saved.name}")
+                }
+                showCreateKitDialog = false
+                editingKit = null
+            }
+        )
     }
 }
 

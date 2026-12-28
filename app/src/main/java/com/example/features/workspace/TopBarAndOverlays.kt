@@ -274,13 +274,23 @@ fun FloatingGlassBottomNav(
     val tokens = EventDeskTokens.current
     val navShape = RoundedCornerShape(26.dp)
     val bevelBrush = remember(tokens.isDark) {
-        Brush.verticalGradient(
-            colors = listOf(
-                if (tokens.isDark) Color.White.copy(alpha = 0.14f) else Color.White,
-                tokens.glassBorder.copy(alpha = 0.65f),
-                if (tokens.isDark) Color.White.copy(alpha = 0.04f) else tokens.subtleBorder
+        if (tokens.isDark) {
+            Brush.verticalGradient(
+                colors = listOf(
+                    Color.White.copy(alpha = 0.14f),
+                    tokens.goldAccent.copy(alpha = 0.10f),
+                    Color.Transparent
+                )
             )
-        )
+        } else {
+            Brush.verticalGradient(
+                colors = listOf(
+                    Color.White.copy(alpha = 0.92f),
+                    Color(0xFF0F172A).copy(alpha = 0.07f),
+                    Color(0xFF0F172A).copy(alpha = 0.05f)
+                )
+            )
+        }
     }
 
     Box(

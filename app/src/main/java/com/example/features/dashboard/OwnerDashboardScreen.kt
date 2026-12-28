@@ -1,5 +1,6 @@
 package com.example.features.dashboard
 
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -9,10 +10,13 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -22,7 +26,10 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.CalendarToday
+import androidx.compose.material.icons.rounded.ExpandLess
+import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.Groups
+import androidx.compose.material.icons.rounded.Insights
 import androidx.compose.material.icons.rounded.LocationOn
 import androidx.compose.material.icons.rounded.RequestQuote
 import androidx.compose.material.icons.rounded.SwapHoriz
@@ -34,6 +41,10 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -92,7 +103,9 @@ fun OwnerDashboardScreen(
     chartBuckets: List<com.example.ui.components.MonthlyChartBucket> = emptyList(),
     chartTotalCollected: Long? = null,
     chartTotalPendingDues: Long? = null,
-    chartNetProfit: Long? = null
+    chartNetProfit: Long? = null,
+    chartTotalBooked: Long? = null,
+    chartTotalExpense: Long? = null
 ) {
     val tokens = EventDeskTokens.current
     val filteredEvents = state.events.filter { it.status == state.selectedEventFilter }
@@ -102,13 +115,15 @@ fun OwnerDashboardScreen(
     val displayClientDues = liveClientDues ?: state.totalClientDues
     val displayVendorPayables = liveVendorPayables ?: state.totalVendorPayables
     val displayRatio = liveCollectionRatio ?: state.collectionRatio
+    var showAnalytics by remember { mutableStateOf(false) }
+    val navBottomPadding = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
 
     LazyColumn(
         modifier = modifier
             .fillMaxSize()
             .testTag("owner_dashboard_screen"),
-        contentPadding = PaddingValues(start = 14.dp, end = 14.dp, top = 6.dp, bottom = 112.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp)
+        contentPadding = PaddingValues(start = 14.dp, end = 14.dp, top = 6.dp, bottom = navBottomPadding + 148.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         // Control Room header + 1-Tap Manager ⇄ Field Mode + Module Studio Shortcut
         item {
@@ -197,12 +212,12 @@ fun OwnerDashboardScreen(
             }
         }
 
-        // Hero Glass Card: Circular Collection Progress Ring + 3 KPI pills
+        // Compact Season Revenue Summary Card
         item {
             GlassCard(
-                cornerRadius = 22.dp,
+                cornerRadius = 20.dp,
                 strong = true,
-                contentPadding = PaddingValues(18.dp),
+                contentPadding = PaddingValues(14.dp),
                 modifier = Modifier.testTag("hero_kpi_card")
             ) {
                 Row(
@@ -211,34 +226,34 @@ fun OwnerDashboardScreen(
                 ) {
                     CircularProgressGoldRing(
                         progress = displayRatio,
-                        size = 96.dp,
-                        strokeWidth = 9.dp,
+                        size = 80.dp,
+                        strokeWidth = 8.dp,
                         centerTitle = "${(displayRatio * 100).toInt()}%",
                         centerSubtitle = state.strings.collectionProgress
                     )
-                    Spacer(Modifier.width(16.dp))
+                    Spacer(Modifier.width(14.dp))
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
                             text = "Season Revenue Booked",
-                            style = EventDeskTypography.labelMedium,
+                            style = EventDeskTypography.labelSmall,
                             color = tokens.textMuted
                         )
                         CurrencyText(
                             amount = displayBudget,
                             privacyMasked = state.prefs.privacyMasked,
-                            style = EventDeskTypography.displayMedium.copy(fontSize = 24.sp),
+                            style = EventDeskTypography.displayMedium.copy(fontSize = 22.sp),
                             color = tokens.goldText
                         )
-                        Spacer(Modifier.height(4.dp))
+                        Spacer(Modifier.height(3.dp))
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Text(
                                 text = "Collected: ",
-                                style = EventDeskTypography.labelMedium,
+                                style = EventDeskTypography.labelSmall,
                                 color = tokens.textMuted
                             )
                             Text(
                                 text = formatInrCompact(displayCollected, state.prefs.privacyMasked),
-                                style = EventDeskTypography.labelLarge,
+                                style = EventDeskTypography.labelMedium.copy(fontWeight = FontWeight.Bold),
                                 color = StatusEmerald
                             )
                         }
@@ -253,7 +268,7 @@ fun OwnerDashboardScreen(
                     }
                 }
 
-                Spacer(Modifier.height(16.dp))
+                Spacer(Modifier.height(12.dp))
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -277,26 +292,6 @@ fun OwnerDashboardScreen(
                         modifier = Modifier.weight(1f)
                     )
                 }
-            }
-        }
-
-        // Owner-only visual charts (strictly hidden in Supervisor mode; masked when Privacy Eye is ON)
-        if (state.isOwner && chartBuckets.isNotEmpty()) {
-            item {
-                com.example.ui.components.MonthlyRevenueExpenseChartCard(
-                    isOwner = state.isOwner,
-                    privacyMasked = state.prefs.privacyMasked,
-                    buckets = chartBuckets
-                )
-            }
-            item {
-                com.example.ui.components.ProfitMarginRingCard(
-                    isOwner = state.isOwner,
-                    privacyMasked = state.prefs.privacyMasked,
-                    collected = chartTotalCollected ?: displayCollected,
-                    pendingDues = chartTotalPendingDues ?: displayClientDues,
-                    netProfit = chartNetProfit ?: (liveNetProfitLoss ?: (displayCollected - displayVendorPayables))
-                )
             }
         }
 
@@ -464,6 +459,76 @@ fun OwnerDashboardScreen(
                     enabledGlobalModules = state.enabledGlobalModules,
                     onClick = { onOpenEvent(event.id) }
                 )
+            }
+        }
+
+        // Collapsible Analytics & Charts section at bottom (collapsed by default on Home; strictly Owner-only)
+        if (state.isOwner && chartBuckets.isNotEmpty()) {
+            item {
+                GlassCard(
+                    cornerRadius = 18.dp,
+                    goldBorder = false,
+                    onClick = { showAnalytics = !showAnalytics },
+                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 12.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .minimumInteractiveComponentSize()
+                        .testTag("dashboard_analytics_toggle")
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Icon(
+                                imageVector = Icons.Rounded.Insights,
+                                contentDescription = null,
+                                tint = tokens.goldText,
+                                modifier = Modifier.size(19.dp)
+                            )
+                            Spacer(Modifier.width(10.dp))
+                            Column {
+                                Text(
+                                    text = "Analytics & Charts",
+                                    style = EventDeskTypography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                                    color = tokens.textPrimary
+                                )
+                                Text(
+                                    text = if (showAnalytics) "Tap to collapse financial charts" else "Tap to view Collection Mix & Monthly Trends",
+                                    style = EventDeskTypography.labelSmall,
+                                    color = tokens.textMuted
+                                )
+                            }
+                        }
+                        Icon(
+                            imageVector = if (showAnalytics) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
+                            contentDescription = if (showAnalytics) "Collapse charts" else "Expand charts",
+                            tint = tokens.textMuted
+                        )
+                    }
+                }
+            }
+            item {
+                AnimatedVisibility(visible = showAnalytics) {
+                    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        com.example.ui.components.MonthlyRevenueExpenseChartCard(
+                            isOwner = state.isOwner,
+                            privacyMasked = state.prefs.privacyMasked,
+                            buckets = chartBuckets,
+                            totalBooked = chartTotalBooked ?: displayBudget
+                        )
+                        com.example.ui.components.ProfitMarginRingCard(
+                            isOwner = state.isOwner,
+                            privacyMasked = state.prefs.privacyMasked,
+                            collected = chartTotalCollected ?: displayCollected,
+                            pendingDues = chartTotalPendingDues ?: displayClientDues,
+                            netProfit = chartNetProfit ?: (liveNetProfitLoss ?: (displayCollected - displayVendorPayables)),
+                            totalBooked = chartTotalBooked ?: displayBudget,
+                            totalExpense = chartTotalExpense ?: displayVendorPayables
+                        )
+                    }
+                }
             }
         }
     }

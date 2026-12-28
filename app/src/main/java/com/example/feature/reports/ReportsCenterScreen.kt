@@ -447,17 +447,19 @@ fun ReportsCenterScreen(
             // Owner-only visual charts inside P&L tab (masked under Privacy Eye)
             if (isOwner && activeTab == ReportTab.PROFIT_LOSS) {
                 item {
-                    val buckets = remember(financeState.ledgerEntries, totalReceivable, totalOpCost) {
+                    val buckets = remember(financeState.ledgerEntries, totalReceivable, totalOpCost, totalCollected) {
                         com.example.ui.components.buildLast6MonthsBuckets(
                             ledgerEntries = financeState.ledgerEntries,
                             fallbackTotalRevenue = totalReceivable,
-                            fallbackTotalExpense = totalOpCost
+                            fallbackTotalExpense = totalOpCost,
+                            fallbackTotalCollected = totalCollected
                         )
                     }
                     com.example.ui.components.MonthlyRevenueExpenseChartCard(
                         isOwner = isOwner,
                         privacyMasked = privacyMasked,
-                        buckets = buckets
+                        buckets = buckets,
+                        totalBooked = totalReceivable
                     )
                 }
                 item {
@@ -466,7 +468,9 @@ fun ReportsCenterScreen(
                         privacyMasked = privacyMasked,
                         collected = totalCollected,
                         pendingDues = totalClientDue,
-                        netProfit = totalProfit
+                        netProfit = totalProfit,
+                        totalBooked = totalReceivable,
+                        totalExpense = totalOpCost
                     )
                 }
             }

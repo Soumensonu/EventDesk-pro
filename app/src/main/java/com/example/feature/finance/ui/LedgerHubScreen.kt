@@ -104,7 +104,7 @@ fun LedgerHubScreen(
 
     LazyColumn(
         modifier = Modifier.fillMaxSize().testTag("ledger_hub_screen"),
-        contentPadding = PaddingValues(start = 14.dp, end = 14.dp, top = 6.dp, bottom = 112.dp),
+        contentPadding = PaddingValues(start = 14.dp, end = 14.dp, top = 6.dp, bottom = 148.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         item {

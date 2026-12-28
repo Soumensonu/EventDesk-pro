@@ -1,5 +1,8 @@
 package com.example.ui.theme
 
+import android.app.Activity
+import android.content.Context
+import android.content.ContextWrapper
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Shapes
@@ -8,10 +11,13 @@ import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.unit.dp
+import androidx.core.view.WindowCompat
 
 @Immutable
 data class EventDeskGlassTokens(
@@ -77,8 +83,8 @@ val LightGlassTokens = EventDeskGlassTokens(
     cardStrongTop = DaylightCardStrongTop,
     cardStrongBottom = DaylightCardStrongBottom,
     topBevel = DaylightTopBevel,
-    shadowAmbient = Color(0x1E0F172A),
-    shadowSpot = Color(0x240F172A),
+    shadowAmbient = Color(0x160F172A),
+    shadowSpot = Color(0x200F172A),
     glassFill = DaylightGlassFill,
     glassFillStrong = DaylightGlassFillStrong,
     glassBorder = DaylightGlassBorder,
@@ -157,6 +163,18 @@ fun EventDeskTheme(
 ) {
     val colorScheme = if (darkTheme) DarkColorScheme else LightColorScheme
     val tokens = if (darkTheme) DarkGlassTokens else LightGlassTokens
+    val view = LocalView.current
+
+    if (!view.isInEditMode) {
+        SideEffect {
+            val window = view.context.findActivity()?.window
+            if (window != null) {
+                val controller = WindowCompat.getInsetsController(window, view)
+                controller.isAppearanceLightStatusBars = !darkTheme
+                controller.isAppearanceLightNavigationBars = !darkTheme
+            }
+        }
+    }
 
     CompositionLocalProvider(LocalGlassTokens provides tokens) {
         MaterialTheme(
@@ -166,6 +184,12 @@ fun EventDeskTheme(
             content = content
         )
     }
+}
+
+private tailrec fun Context.findActivity(): Activity? = when (this) {
+    is Activity -> this
+    is ContextWrapper -> baseContext.findActivity()
+    else -> null
 }
 
 object EventDeskTokens {

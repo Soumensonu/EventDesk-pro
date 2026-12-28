@@ -4,6 +4,7 @@ import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.activity.SystemBarStyle
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -17,11 +18,13 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material3.DrawerValue
+import androidx.compose.material3.FloatingActionButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.ModalNavigationDrawer
 import androidx.compose.material3.SmallFloatingActionButton
@@ -114,7 +117,16 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        enableEdgeToEdge()
+        enableEdgeToEdge(
+            statusBarStyle = SystemBarStyle.auto(
+                android.graphics.Color.TRANSPARENT,
+                android.graphics.Color.TRANSPARENT
+            ),
+            navigationBarStyle = SystemBarStyle.auto(
+                android.graphics.Color.TRANSPARENT,
+                android.graphics.Color.TRANSPARENT
+            )
+        )
         captureImportIntent(intent)
         setContent {
             val viewModel: EventDeskViewModel = viewModel()
@@ -563,17 +575,20 @@ private fun EventDeskRoot(
                                                 onGuideEvents = { viewModel.selectBottomTab(BottomNavDestination.EVENTS) },
                                                 onGuideTeamAi = { showAiAssistantOverlay = true },
                                                 chartBuckets = if (state.isOwner) {
-                                                    remember(financeState.ledgerEntries, seasonFinance.totalReceivable, seasonFinance.totalOperatingCost) {
+                                                    remember(financeState.ledgerEntries, seasonFinance.totalReceivable, seasonFinance.totalOperatingCost, seasonFinance.totalCollected) {
                                                         com.example.ui.components.buildLast6MonthsBuckets(
                                                             ledgerEntries = financeState.ledgerEntries,
                                                             fallbackTotalRevenue = seasonFinance.totalReceivable,
-                                                            fallbackTotalExpense = seasonFinance.totalOperatingCost
+                                                            fallbackTotalExpense = seasonFinance.totalOperatingCost,
+                                                            fallbackTotalCollected = seasonFinance.totalCollected
                                                         )
                                                     }
                                                 } else emptyList(),
                                                 chartTotalCollected = seasonFinance.totalCollected.takeIf { state.events.isNotEmpty() },
                                                 chartTotalPendingDues = seasonFinance.totalClientDues.takeIf { state.events.isNotEmpty() },
-                                                chartNetProfit = seasonFinance.netProfitLoss.takeIf { state.events.isNotEmpty() }
+                                                chartNetProfit = seasonFinance.netProfitLoss.takeIf { state.events.isNotEmpty() },
+                                                chartTotalBooked = seasonFinance.totalReceivable.takeIf { state.events.isNotEmpty() },
+                                                chartTotalExpense = seasonFinance.totalOperatingCost.takeIf { state.events.isNotEmpty() }
                                             )
                                             BottomNavDestination.EVENTS -> EventsListScreen(
                                                 state = state,
@@ -621,21 +636,27 @@ private fun EventDeskRoot(
                                 }
                             }
 
-                            // Floating Sparkle button to launch AI Assistant from main shell
+                            // Compact Floating Sparkle button anchored cleanly above the Bottom Bar
                             SmallFloatingActionButton(
                                 onClick = { showAiAssistantOverlay = true },
                                 shape = RoundedCornerShape(16.dp),
                                 containerColor = tokens.goldAccent,
                                 contentColor = Color(0xFF0B0F1A),
+                                elevation = FloatingActionButtonDefaults.elevation(
+                                    defaultElevation = 4.dp,
+                                    pressedElevation = 6.dp
+                                ),
                                 modifier = Modifier
                                     .align(Alignment.BottomEnd)
                                     .navigationBarsPadding()
-                                    .padding(end = 16.dp, bottom = 86.dp)
+                                    .padding(end = 14.dp, bottom = 90.dp)
+                                    .size(48.dp)
                                     .testTag("floating_ai_sparkle_button")
                             ) {
                                 Icon(
                                     imageVector = Icons.Rounded.AutoAwesome,
-                                    contentDescription = "Open AI Assistant"
+                                    contentDescription = "Open AI Assistant",
+                                    modifier = Modifier.size(20.dp)
                                 )
                             }
 

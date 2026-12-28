@@ -63,27 +63,41 @@ fun GlassCard(
     val shape = RoundedCornerShape(cornerRadius)
     val topColor = if (strong) tokens.cardStrongTop else tokens.cardTop
     val bottomColor = if (strong) tokens.cardStrongBottom else tokens.cardBottom
-    val elevation = if (strong) 12.dp else 8.dp
+    val elevation = when {
+        !tokens.isDark && strong -> 12.dp
+        !tokens.isDark -> 10.dp
+        strong -> 12.dp
+        else -> 9.dp
+    }
 
     val borderBrush = remember(tokens.isDark, goldBorder, strong) {
-        if (goldBorder) {
+        if (tokens.isDark) {
+            val midColor = if (goldBorder) {
+                tokens.goldAccent.copy(alpha = if (strong) 0.14f else 0.08f)
+            } else {
+                Color.White.copy(alpha = 0.06f)
+            }
             Brush.verticalGradient(
                 colors = listOf(
-                    if (tokens.isDark) Color.White.copy(alpha = 0.14f) else tokens.glassBorder.copy(alpha = 0.7f),
-                    tokens.glassBorder.copy(alpha = if (strong) 0.85f else 0.5f),
-                    if (tokens.isDark) Color.White.copy(alpha = 0.03f) else tokens.subtleBorder.copy(alpha = 0.35f)
+                    Color.White.copy(alpha = 0.14f),
+                    midColor,
+                    Color.Transparent
                 )
             )
         } else {
+            // Outdoor Daylight: crisp top bevel fading to an ultra-subtle neutral stroke so cards float naturally
+            val edgeAlpha = if (goldBorder && strong) 0.08f else 0.06f
             Brush.verticalGradient(
                 colors = listOf(
-                    if (tokens.isDark) Color.White.copy(alpha = 0.14f) else Color.White,
-                    if (tokens.isDark) Color.White.copy(alpha = 0.05f) else tokens.subtleBorder,
-                    Color.Transparent
+                    Color.White.copy(alpha = 0.92f),
+                    Color(0xFF0F172A).copy(alpha = edgeAlpha),
+                    Color(0xFF0F172A).copy(alpha = edgeAlpha * 0.65f)
                 )
             )
         }
     }
+
+    val borderWidth = if (tokens.isDark) 0.85.dp else 0.75.dp
 
     val baseModifier = modifier
         .shadow(
@@ -99,7 +113,7 @@ fun GlassCard(
             ),
             shape = shape
         )
-        .border(BorderStroke(1.dp, borderBrush), shape)
+        .border(BorderStroke(borderWidth, borderBrush), shape)
         .then(
             if (onClick != null) {
                 Modifier.clickable(

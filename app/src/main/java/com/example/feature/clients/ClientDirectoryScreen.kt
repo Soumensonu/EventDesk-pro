@@ -74,6 +74,7 @@ import com.example.feature.finance.domain.SeasonFinanceSummary
 import com.example.feature.maintenance.OpsDataState
 import com.example.feature.maintenance.OpsViewModel
 import com.example.ui.components.EventDeskSheetActions
+import com.example.ui.components.MoreDetailsSection
 import com.example.ui.theme.CurrencyText
 import com.example.ui.theme.EventDeskTokens
 import com.example.ui.theme.EventDeskTypography
@@ -527,6 +528,7 @@ private fun ClientProfileEditorDialog(
             existing?.tags?.split(",")?.map { it.trim().uppercase() }?.filter { it.isNotBlank() }?.toSet() ?: setOf("FAMILY")
         )
     }
+    var showMoreDetails by remember { mutableStateOf(false) }
 
     Dialog(
         onDismissRequest = {},
@@ -547,13 +549,23 @@ private fun ClientProfileEditorDialog(
                 modifier = Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                OutlinedTextField(value = name, onValueChange = { name = it }, label = { Text("Client Name *") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedTextField(value = phone, onValueChange = { phone = it }, label = { Text("Phone") }, singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone), modifier = Modifier.weight(1f))
-                    OutlinedTextField(value = altPhone, onValueChange = { altPhone = it }, label = { Text("Alt Phone") }, singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone), modifier = Modifier.weight(1f))
-                }
-                OutlinedTextField(value = email, onValueChange = { email = it }, label = { Text("Email") }, singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email), modifier = Modifier.fillMaxWidth())
-                OutlinedTextField(value = address, onValueChange = { address = it }, label = { Text("Address / Area") }, modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(
+                    value = name,
+                    onValueChange = { name = it },
+                    label = { Text("Client Name *") },
+                    placeholder = { Text("e.g., Mukherjee Family") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                OutlinedTextField(
+                    value = phone,
+                    onValueChange = { phone = it },
+                    label = { Text("Phone Number") },
+                    placeholder = { Text("e.g., 98300XXXXX") },
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
+                    modifier = Modifier.fillMaxWidth()
+                )
 
                 Text("Client Tags", style = EventDeskTypography.labelSmall, color = tokens.goldText)
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -578,13 +590,45 @@ private fun ClientProfileEditorDialog(
                     }
                 }
 
-                OutlinedTextField(
-                    value = prefNote,
-                    onValueChange = { prefNote = it },
-                    label = { Text("Preferences & Billing Notes") },
-                    minLines = 2,
-                    modifier = Modifier.fillMaxWidth()
-                )
+                MoreDetailsSection(
+                    expanded = showMoreDetails,
+                    onToggle = { showMoreDetails = !showMoreDetails },
+                    testTag = "client_more_details_toggle"
+                ) {
+                    OutlinedTextField(
+                        value = altPhone,
+                        onValueChange = { altPhone = it },
+                        label = { Text("Alt Phone") },
+                        placeholder = { Text("e.g., 98301XXXXX") },
+                        singleLine = true,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    OutlinedTextField(
+                        value = email,
+                        onValueChange = { email = it },
+                        label = { Text("Email") },
+                        placeholder = { Text("e.g., client@email.com") },
+                        singleLine = true,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    OutlinedTextField(
+                        value = address,
+                        onValueChange = { address = it },
+                        label = { Text("Address / Area") },
+                        placeholder = { Text("e.g., Salt Lake, Kolkata") },
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    OutlinedTextField(
+                        value = prefNote,
+                        onValueChange = { prefNote = it },
+                        label = { Text("Preferences & Billing Notes") },
+                        placeholder = { Text("Food preferences, billing instructions...") },
+                        minLines = 2,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
             }
 
             EventDeskSheetActions(

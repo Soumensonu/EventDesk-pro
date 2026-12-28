@@ -39,6 +39,7 @@ import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.LightMode
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.Menu
+import androidx.compose.material.icons.rounded.MoreHoriz
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Visibility
 import androidx.compose.material.icons.rounded.VisibilityOff
@@ -60,6 +61,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
@@ -89,6 +91,7 @@ fun FloatingGlassTopBar(
     privacyMasked: Boolean,
     isDarkTheme: Boolean,
     pendingOutboxCount: Int,
+    isOnline: Boolean = false,
     onWorkspaceClick: () -> Unit,
     onTogglePrivacy: () -> Unit,
     onOpenCalculator: () -> Unit,
@@ -97,15 +100,25 @@ fun FloatingGlassTopBar(
     onOpenDrawer: () -> Unit = {}
 ) {
     val tokens = EventDeskTokens.current
-    Surface(
+    val topBarShape = RoundedCornerShape(22.dp)
+    val bevelBrush = remember(tokens.isDark) {
+        Brush.verticalGradient(
+            colors = listOf(
+                if (tokens.isDark) Color.White.copy(alpha = 0.14f) else Color.White,
+                tokens.glassBorder.copy(alpha = 0.65f),
+                if (tokens.isDark) Color.White.copy(alpha = 0.04f) else tokens.subtleBorder
+            )
+        )
+    }
+    Box(
         modifier = Modifier
             .fillMaxWidth()
             .statusBarsPadding()
-            .padding(horizontal = 12.dp, vertical = 8.dp),
-        shape = RoundedCornerShape(22.dp),
-        color = tokens.glassFillStrong,
-        border = BorderStroke(1.dp, tokens.glassBorder),
-        shadowElevation = if (tokens.isDark) 0.dp else 4.dp
+            .padding(horizontal = 12.dp, vertical = 8.dp)
+            .shadow(10.dp, topBarShape, ambientColor = tokens.shadowAmbient, spotColor = tokens.shadowSpot)
+            .clip(topBarShape)
+            .background(Brush.verticalGradient(listOf(tokens.cardStrongTop, tokens.cardStrongBottom)))
+            .border(BorderStroke(1.dp, bevelBrush), topBarShape)
     ) {
         Row(
             modifier = Modifier
@@ -156,17 +169,30 @@ fun FloatingGlassTopBar(
                             overflow = TextOverflow.Ellipsis
                         )
                         Row(verticalAlignment = Alignment.CenterVertically) {
+                            val dotColor = when {
+                                isOnline && pendingOutboxCount == 0 -> StatusEmerald
+                                pendingOutboxCount > 0 -> StatusAmber
+                                else -> StatusSapphire
+                            }
+                            val hybridLabel = when {
+                                isOnline -> strings.onlineReady
+                                else -> strings.offlineReady
+                            }
                             Box(
                                 modifier = Modifier
                                     .size(6.dp)
                                     .clip(CircleShape)
-                                    .background(if (pendingOutboxCount > 0) StatusAmber else StatusEmerald)
+                                    .background(dotColor)
                             )
                             Spacer(Modifier.width(4.dp))
                             Text(
-                                text = strings.offlineReady,
-                                color = tokens.textMuted,
-                                style = EventDeskTypography.labelSmall.copy(fontSize = 9.sp, letterSpacing = 0.2.sp),
+                                text = hybridLabel,
+                                color = if (isOnline) StatusEmerald else tokens.textMuted,
+                                style = EventDeskTypography.labelSmall.copy(
+                                    fontSize = 9.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    letterSpacing = 0.2.sp
+                                ),
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
@@ -242,9 +268,20 @@ fun FloatingGlassBottomNav(
     strings: LocalizedStrings,
     isOwner: Boolean,
     onSelectTab: (BottomNavDestination) -> Unit,
-    onFabClick: () -> Unit
+    onFabClick: () -> Unit,
+    onMoreClick: () -> Unit = {}
 ) {
     val tokens = EventDeskTokens.current
+    val navShape = RoundedCornerShape(26.dp)
+    val bevelBrush = remember(tokens.isDark) {
+        Brush.verticalGradient(
+            colors = listOf(
+                if (tokens.isDark) Color.White.copy(alpha = 0.14f) else Color.White,
+                tokens.glassBorder.copy(alpha = 0.65f),
+                if (tokens.isDark) Color.White.copy(alpha = 0.04f) else tokens.subtleBorder
+            )
+        )
+    }
 
     Box(
         modifier = Modifier
@@ -253,21 +290,22 @@ fun FloatingGlassBottomNav(
             .padding(horizontal = 14.dp, vertical = 10.dp),
         contentAlignment = Alignment.BottomCenter
     ) {
-        Surface(
+        Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(64.dp),
-            shape = RoundedCornerShape(24.dp),
-            color = tokens.glassFillStrong,
-            border = BorderStroke(1.dp, tokens.glassBorder),
-            shadowElevation = if (tokens.isDark) 0.dp else 8.dp
+                .height(66.dp)
+                .shadow(12.dp, navShape, ambientColor = tokens.shadowAmbient, spotColor = tokens.shadowSpot)
+                .clip(navShape)
+                .background(Brush.verticalGradient(listOf(tokens.cardStrongTop, tokens.cardStrongBottom)))
+                .border(BorderStroke(1.dp, bevelBrush), navShape)
         ) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 8.dp),
+                    .height(66.dp)
+                    .padding(horizontal = 6.dp),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceAround
+                horizontalArrangement = Arrangement.SpaceEvenly
             ) {
                 BottomNavItem(
                     label = strings.navHome,
@@ -284,7 +322,7 @@ fun FloatingGlassBottomNav(
                     onClick = { onSelectTab(BottomNavDestination.EVENTS) }
                 )
 
-                // Spacer slot for center FAB
+                // Spacer slot for center FAB (Quick Add)
                 if (isOwner) {
                     Spacer(Modifier.width(56.dp))
                 }
@@ -296,15 +334,13 @@ fun FloatingGlassBottomNav(
                     tag = "nav_stock",
                     onClick = { onSelectTab(BottomNavDestination.STOCK) }
                 )
-                if (isOwner) {
-                    BottomNavItem(
-                        label = strings.navLedger,
-                        icon = Icons.Rounded.AccountBalanceWallet,
-                        selected = activeTab == BottomNavDestination.LEDGER,
-                        tag = "nav_ledger",
-                        onClick = { onSelectTab(BottomNavDestination.LEDGER) }
-                    )
-                }
+                BottomNavItem(
+                    label = strings.navMore,
+                    icon = Icons.Rounded.MoreHoriz,
+                    selected = activeTab == BottomNavDestination.LEDGER,
+                    tag = "nav_more",
+                    onClick = onMoreClick
+                )
             }
         }
 

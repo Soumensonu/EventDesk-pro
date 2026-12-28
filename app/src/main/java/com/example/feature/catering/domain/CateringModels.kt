@@ -169,9 +169,9 @@ object CateringWhatsAppFormatter {
             AppLanguage.ENGLISH -> "Shop"
         }
         val footer = when (language) {
-            AppLanguage.BENGALI -> "প্রেরণ: EventDesk Pro (অফলাইন-ফার্স্ট ক্যাটারিং)"
-            AppLanguage.HINDI -> "प्रेषक: EventDesk Pro (ऑफ़लाइन कैटरिंग)"
-            else -> "Sent via EventDesk Pro • Offline-First Catering OS"
+            AppLanguage.BENGALI -> "প্রেরণ: EventDesk Pro (হাইব্রিড ক্যাটারিং)"
+            AppLanguage.HINDI -> "प्रेषक: EventDesk Pro (हाइब्रिड कैटरिंग)"
+            else -> "Sent via EventDesk Pro • Hybrid Catering OS"
         }
 
         val lines = buildString {

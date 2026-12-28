@@ -597,13 +597,13 @@ fun EventStockChallanTabScreen(
                                             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                                                 if (ci.vendorPenaltyAmount > 0L) {
                                                     Row {
-                                                        Text("Vendor Pen: ", style = EventDeskTypography.labelSmall, color = tokens.textMuted)
+                                                        Text("Vendor Fine: ", style = EventDeskTypography.labelSmall, color = tokens.textMuted)
                                                         CurrencyText(ci.vendorPenaltyAmount, privacyMasked, EventDeskTypography.labelSmall, StatusCrimson)
                                                     }
                                                 }
                                                 if (ci.clientRecoveryAmount > 0L) {
                                                     Row {
-                                                        Text("Client Rec: ", style = EventDeskTypography.labelSmall, color = tokens.textMuted)
+                                                        Text("Damage Charge: ", style = EventDeskTypography.labelSmall, color = tokens.textMuted)
                                                         CurrencyText(ci.clientRecoveryAmount, privacyMasked, EventDeskTypography.labelSmall, StatusAmber)
                                                     }
                                                 }

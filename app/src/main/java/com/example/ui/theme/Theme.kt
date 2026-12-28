@@ -18,6 +18,13 @@ data class EventDeskGlassTokens(
     val isDark: Boolean,
     val bgTop: Color,
     val bgBottom: Color,
+    val cardTop: Color,
+    val cardBottom: Color,
+    val cardStrongTop: Color,
+    val cardStrongBottom: Color,
+    val topBevel: Color,
+    val shadowAmbient: Color,
+    val shadowSpot: Color,
     val glassFill: Color,
     val glassFillStrong: Color,
     val glassBorder: Color,
@@ -36,6 +43,13 @@ val DarkGlassTokens = EventDeskGlassTokens(
     isDark = true,
     bgTop = ObsidianBgTop,
     bgBottom = ObsidianBgBottom,
+    cardTop = ObsidianCardTop,
+    cardBottom = ObsidianCardBottom,
+    cardStrongTop = ObsidianCardStrongTop,
+    cardStrongBottom = ObsidianCardStrongBottom,
+    topBevel = ObsidianTopBevel,
+    shadowAmbient = Color(0x88000000),
+    shadowSpot = Color(0xA6000000),
     glassFill = ObsidianGlassFill,
     glassFillStrong = ObsidianGlassFillStrong,
     glassBorder = ObsidianGlassBorder,
@@ -44,13 +58,13 @@ val DarkGlassTokens = EventDeskGlassTokens(
     goldText = GoldHighlight,
     textPrimary = PearlText,
     textMuted = SlateMuted,
-    chipFill = Color(0x1FFFFFFF),
-    scrim = Color(0xB8060810),
+    chipFill = Color(0x22FFFFFF),
+    scrim = Color(0xC205070E),
     goldBrush = Brush.linearGradient(
         colors = listOf(GoldHighlight, GoldPrimary, GoldShadow)
     ),
     backgroundBrush = Brush.verticalGradient(
-        colors = listOf(ObsidianBgTop, ObsidianBgBottom, Color(0xFF0E1424))
+        colors = listOf(ObsidianBgTop, Color(0xFF0A0F1A), ObsidianBgBottom)
     )
 )
 
@@ -58,6 +72,13 @@ val LightGlassTokens = EventDeskGlassTokens(
     isDark = false,
     bgTop = DaylightBgTop,
     bgBottom = DaylightBgBottom,
+    cardTop = DaylightCardTop,
+    cardBottom = DaylightCardBottom,
+    cardStrongTop = DaylightCardStrongTop,
+    cardStrongBottom = DaylightCardStrongBottom,
+    topBevel = DaylightTopBevel,
+    shadowAmbient = Color(0x1E0F172A),
+    shadowSpot = Color(0x240F172A),
     glassFill = DaylightGlassFill,
     glassFillStrong = DaylightGlassFillStrong,
     glassBorder = DaylightGlassBorder,
@@ -72,7 +93,7 @@ val LightGlassTokens = EventDeskGlassTokens(
         colors = listOf(GoldPrimary, GoldShadow, GoldDeep)
     ),
     backgroundBrush = Brush.verticalGradient(
-        colors = listOf(DaylightBgTop, DaylightBgBottom, Color(0xFFF3EFE6))
+        colors = listOf(DaylightBgTop, Color(0xFFE9EEF5), DaylightBgBottom)
     )
 )
 

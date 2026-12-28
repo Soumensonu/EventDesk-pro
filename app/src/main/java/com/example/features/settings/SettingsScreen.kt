@@ -25,6 +25,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.AdminPanelSettings
 import androidx.compose.material.icons.rounded.Assessment
+import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Groups
 import androidx.compose.material.icons.rounded.Language
 import androidx.compose.material.icons.rounded.MenuBook
@@ -97,6 +98,8 @@ fun SettingsScreen(
     onOpenVendors: () -> Unit = {},
     onOpenClients: () -> Unit = {},
     onOpenReportsCenter: () -> Unit = {},
+    onOpenAiSettings: () -> Unit = {},
+    aiReady: Boolean = false,
     isCheckingUpdates: Boolean = false,
     onCheckForUpdates: () -> Unit = {},
     activeEventsCount: Int = state.events.size,
@@ -195,7 +198,7 @@ fun SettingsScreen(
                     }
                     Column(modifier = Modifier.weight(1f)) {
                         Text(state.strings.settings, style = EventDeskTypography.headlineLarge, color = tokens.goldText)
-                        Text("Control Panel • Offline-First OS", style = EventDeskTypography.labelMedium, color = tokens.textMuted)
+                        Text("Control Panel • Hybrid Local + Online", style = EventDeskTypography.labelMedium, color = tokens.textMuted)
                     }
                 }
 
@@ -374,13 +377,27 @@ fun SettingsScreen(
                         }
                     }
 
+                    // AI Assistant
+                    item {
+                        SettingsHubRowCard(
+                            icon = Icons.Rounded.AutoAwesome,
+                            iconTint = tokens.goldText,
+                            title = "AI Assistant",
+                            subtitle = "Encrypted API key, dynamic model loader & response language",
+                            badgeLabel = if (aiReady) "READY" else "SETUP",
+                            badgeColor = if (aiReady) StatusEmerald else StatusAmber,
+                            testTag = "settings_hub_ai_assistant",
+                            onClick = onOpenAiSettings
+                        )
+                    }
+
                     // 7. App Updates & About
                     item {
                         SettingsHubRowCard(
                             icon = Icons.Rounded.SystemUpdate,
                             iconTint = StatusSapphire,
                             title = "App Updates & About",
-                            subtitle = "Installed version, update checker & offline-first privacy overview",
+                            subtitle = "Installed version, updates & Hybrid Local + Online overview",
                             badgeLabel = AppUpdateChecker.currentVersionDisplay,
                             badgeColor = StatusSapphire,
                             testTag = "settings_hub_updates_about",

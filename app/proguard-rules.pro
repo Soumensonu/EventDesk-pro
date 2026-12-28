@@ -76,3 +76,5 @@
 -keep class com.example.core.db.** { *; }
 -keep class com.example.core.pdf.** { *; }
 -keep class com.example.core.update.** { *; }
+-keep class com.example.core.ai.** { *; }
+-keep class com.example.feature.ai.** { *; }

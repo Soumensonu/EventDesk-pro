@@ -27,10 +27,12 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AccountBalanceWallet
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Assessment
+import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Build
 import androidx.compose.material.icons.rounded.CalendarMonth
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DarkMode
+import androidx.compose.material.icons.rounded.Groups
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.Inventory2
 import androidx.compose.material.icons.rounded.LightMode
@@ -72,13 +74,15 @@ import com.example.ui.theme.StatusEmerald
 enum class DrawerDestination {
     CONTROL_ROOM,
     EVENTS,
-    REPORTS_CENTER,
+    TEAM_PLANNING,
+    RECIPE_STUDIO,
     GODOWN_STOCK,
     MAINTENANCE_SERVICE,
-    VENDOR_DIRECTORY,
     CLIENT_DIRECTORY,
-    RECIPE_STUDIO,
+    VENDOR_DIRECTORY,
     LEDGER_APPROVALS,
+    REPORTS_CENTER,
+    AI_ASSISTANT,
     TEAM_SYNC_BACKUP,
     ACTIVE_SERVICES,
     SETTINGS
@@ -91,6 +95,8 @@ private data class DrawerNavItemData(
     val icon: ImageVector,
     val ownerOnly: Boolean = false,
     val badgeCount: Int = 0,
+    val pillLabel: String? = null,
+    val pillColor: Color? = null,
     val testTag: String
 )
 
@@ -106,6 +112,8 @@ fun EventDeskDrawerSheet(
     isOwner: Boolean,
     privacyMasked: Boolean,
     isDarkTheme: Boolean,
+    isOnline: Boolean = false,
+    aiReady: Boolean = false,
     onSelectDestination: (DrawerDestination) -> Unit,
     onCreateNewEvent: () -> Unit,
     onToggleTheme: () -> Unit,
@@ -113,27 +121,92 @@ fun EventDeskDrawerSheet(
 ) {
     val tokens = EventDeskTokens.current
 
-    val overviewItems = buildList {
+    // 1. EVENTS & PLANNING
+    val eventsPlanningItems = listOf(
+        DrawerNavItemData(
+            destination = DrawerDestination.CONTROL_ROOM,
+            label = "Control Room",
+            subtitle = "Everything at a glance",
+            icon = Icons.Rounded.Home,
+            testTag = "drawer_control_room"
+        ),
+        DrawerNavItemData(
+            destination = DrawerDestination.EVENTS,
+            label = "Events",
+            subtitle = "Ongoing, upcoming & completed",
+            icon = Icons.Rounded.CalendarMonth,
+            badgeCount = activeEventsCount,
+            testTag = "drawer_events"
+        ),
+        DrawerNavItemData(
+            destination = DrawerDestination.TEAM_PLANNING,
+            label = "Team Planning",
+            subtitle = "Shift roster & task assignments",
+            icon = Icons.Rounded.Groups,
+            pillLabel = "SOON",
+            pillColor = StatusAmber,
+            testTag = "drawer_team_planning"
+        ),
+        DrawerNavItemData(
+            destination = DrawerDestination.RECIPE_STUDIO,
+            label = "Recipe Studio",
+            subtitle = "Pan-India dishes & custom regions",
+            icon = Icons.Rounded.MenuBook,
+            testTag = "drawer_recipes"
+        )
+    )
+
+    // 2. GODOWN & ASSETS
+    val godownAssetItems = listOf(
+        DrawerNavItemData(
+            destination = DrawerDestination.GODOWN_STOCK,
+            label = "Godown & Stock",
+            subtitle = "Reusable Items, Disposable / Fuel & Rates",
+            icon = Icons.Rounded.Inventory2,
+            testTag = "drawer_stock"
+        ),
+        DrawerNavItemData(
+            destination = DrawerDestination.MAINTENANCE_SERVICE,
+            label = "Maintenance & Repairs",
+            subtitle = "Repairs, servicing & vehicle expiry",
+            icon = Icons.Rounded.Build,
+            badgeCount = vehicleExpiryAlertsCount,
+            testTag = "drawer_maintenance"
+        )
+    )
+
+    // 3. PEOPLE & ACCOUNTS (Owner Only for Money)
+    val peopleAccountItems = buildList {
         add(
             DrawerNavItemData(
-                destination = DrawerDestination.CONTROL_ROOM,
-                label = "Control Room",
-                subtitle = "Everything at a glance",
-                icon = Icons.Rounded.Home,
-                testTag = "drawer_control_room"
+                destination = DrawerDestination.CLIENT_DIRECTORY,
+                label = "Client Directory",
+                subtitle = "Profiles, past events & notes",
+                icon = Icons.Rounded.People,
+                testTag = "drawer_clients"
             )
         )
         add(
             DrawerNavItemData(
-                destination = DrawerDestination.EVENTS,
-                label = "Events",
-                subtitle = "Ongoing, upcoming & completed",
-                icon = Icons.Rounded.CalendarMonth,
-                badgeCount = activeEventsCount,
-                testTag = "drawer_events"
+                destination = DrawerDestination.VENDOR_DIRECTORY,
+                label = "Vendor Directory",
+                subtitle = "Profiles, rate history & fault logs",
+                icon = Icons.Rounded.Storefront,
+                testTag = "drawer_vendors"
             )
         )
         if (isOwner) {
+            add(
+                DrawerNavItemData(
+                    destination = DrawerDestination.LEDGER_APPROVALS,
+                    label = "Ledger & Approvals",
+                    subtitle = "Petty cash, Udhaari & payments",
+                    icon = Icons.Rounded.AccountBalanceWallet,
+                    ownerOnly = true,
+                    badgeCount = pendingApprovalsCount,
+                    testTag = "drawer_ledger"
+                )
+            )
             add(
                 DrawerNavItemData(
                     destination = DrawerDestination.REPORTS_CENTER,
@@ -147,72 +220,25 @@ fun EventDeskDrawerSheet(
         }
     }
 
-    val operationItems = listOf(
+    // 4. SYSTEM & HYBRID ONLINE
+    val systemHybridItems = listOf(
         DrawerNavItemData(
-            destination = DrawerDestination.GODOWN_STOCK,
-            label = "Godown & Stock",
-            subtitle = "Returnable assets & one-time items",
-            icon = Icons.Rounded.Inventory2,
-            testTag = "drawer_stock"
+            destination = DrawerDestination.AI_ASSISTANT,
+            label = "AI Assistant",
+            subtitle = "Ask & act across all modules",
+            icon = Icons.Rounded.AutoAwesome,
+            pillLabel = if (aiReady && isOnline) "ONLINE" else if (aiReady) "LOCAL" else null,
+            pillColor = if (aiReady && isOnline) StatusEmerald else StatusAmber,
+            testTag = "drawer_ai_assistant"
         ),
         DrawerNavItemData(
-            destination = DrawerDestination.MAINTENANCE_SERVICE,
-            label = "Maintenance & Service",
-            subtitle = "Repairs, servicing & vehicle expiry",
-            icon = Icons.Rounded.Build,
-            badgeCount = vehicleExpiryAlertsCount,
-            testTag = "drawer_maintenance"
+            destination = DrawerDestination.TEAM_SYNC_BACKUP,
+            label = "Team Sync & Backup",
+            subtitle = "WhatsApp packs, QR & Drive backup",
+            icon = Icons.Rounded.Sync,
+            badgeCount = pendingSyncCount,
+            testTag = "drawer_sync"
         ),
-        DrawerNavItemData(
-            destination = DrawerDestination.VENDOR_DIRECTORY,
-            label = "Vendor Directory",
-            subtitle = "Profiles, rate history & fault logs",
-            icon = Icons.Rounded.Storefront,
-            testTag = "drawer_vendors"
-        ),
-        DrawerNavItemData(
-            destination = DrawerDestination.CLIENT_DIRECTORY,
-            label = "Client Directory",
-            subtitle = "Profiles, past events & balances",
-            icon = Icons.Rounded.People,
-            testTag = "drawer_clients"
-        ),
-        DrawerNavItemData(
-            destination = DrawerDestination.RECIPE_STUDIO,
-            label = "Recipe Studio",
-            subtitle = "Pan-India dishes & custom regions",
-            icon = Icons.Rounded.MenuBook,
-            testTag = "drawer_recipes"
-        )
-    )
-
-    val financeSyncItems = buildList {
-        if (isOwner) {
-            add(
-                DrawerNavItemData(
-                    destination = DrawerDestination.LEDGER_APPROVALS,
-                    label = "Ledger & Approvals",
-                    subtitle = "Petty cash, Udhaari & payments",
-                    icon = Icons.Rounded.AccountBalanceWallet,
-                    ownerOnly = true,
-                    badgeCount = pendingApprovalsCount,
-                    testTag = "drawer_ledger"
-                )
-            )
-        }
-        add(
-            DrawerNavItemData(
-                destination = DrawerDestination.TEAM_SYNC_BACKUP,
-                label = "Team Sync & Backup",
-                subtitle = "WhatsApp packs, QR & Drive backup",
-                icon = Icons.Rounded.Sync,
-                badgeCount = pendingSyncCount,
-                testTag = "drawer_sync"
-            )
-        )
-    }
-
-    val systemItems = listOf(
         DrawerNavItemData(
             destination = DrawerDestination.ACTIVE_SERVICES,
             label = "Active Services",
@@ -223,7 +249,7 @@ fun EventDeskDrawerSheet(
         DrawerNavItemData(
             destination = DrawerDestination.SETTINGS,
             label = "Settings",
-            subtitle = "Grouped Control Panel",
+            subtitle = "Hybrid controls & preferences",
             icon = Icons.Rounded.Settings,
             testTag = "drawer_settings"
         )
@@ -276,13 +302,13 @@ fun EventDeskDrawerSheet(
                             overflow = TextOverflow.Ellipsis
                         )
                         Text(
-                            text = "EVENT MANAGEMENT OS",
+                            text = if (isOnline) "HYBRID • ONLINE READY" else "HYBRID • LOCAL READY",
                             style = EventDeskTypography.labelSmall.copy(
                                 fontSize = 9.5.sp,
-                                letterSpacing = 1.4.sp,
+                                letterSpacing = 1.2.sp,
                                 fontWeight = FontWeight.Bold
                             ),
-                            color = tokens.goldText,
+                            color = if (isOnline) StatusEmerald else tokens.goldText,
                             maxLines = 1
                         )
                     }
@@ -331,8 +357,8 @@ fun EventDeskDrawerSheet(
                         .padding(vertical = 10.dp),
                     verticalArrangement = Arrangement.spacedBy(2.dp)
                 ) {
-                    DrawerSectionLabel("OVERVIEW")
-                    overviewItems.forEach { item ->
+                    DrawerSectionLabel("EVENTS & PLANNING")
+                    eventsPlanningItems.forEach { item ->
                         DrawerNavRow(
                             item = item,
                             selected = activeDestination == item.destination,
@@ -340,9 +366,9 @@ fun EventDeskDrawerSheet(
                         )
                     }
 
-                    Spacer(Modifier.height(10.dp))
-                    DrawerSectionLabel("OPERATIONS")
-                    operationItems.forEach { item ->
+                    Spacer(Modifier.height(12.dp))
+                    DrawerSectionLabel("GODOWN & ASSETS")
+                    godownAssetItems.forEach { item ->
                         DrawerNavRow(
                             item = item,
                             selected = activeDestination == item.destination,
@@ -350,9 +376,9 @@ fun EventDeskDrawerSheet(
                         )
                     }
 
-                    Spacer(Modifier.height(10.dp))
-                    DrawerSectionLabel("FINANCE & SYNC")
-                    financeSyncItems.forEach { item ->
+                    Spacer(Modifier.height(12.dp))
+                    DrawerSectionLabel(if (isOwner) "PEOPLE & ACCOUNTS" else "PEOPLE & VENDORS")
+                    peopleAccountItems.forEach { item ->
                         DrawerNavRow(
                             item = item,
                             selected = activeDestination == item.destination,
@@ -360,9 +386,9 @@ fun EventDeskDrawerSheet(
                         )
                     }
 
-                    Spacer(Modifier.height(10.dp))
-                    DrawerSectionLabel("SYSTEM")
-                    systemItems.forEach { item ->
+                    Spacer(Modifier.height(12.dp))
+                    DrawerSectionLabel("SYSTEM & HYBRID ONLINE")
+                    systemHybridItems.forEach { item ->
                         DrawerNavRow(
                             item = item,
                             selected = activeDestination == item.destination,
@@ -532,7 +558,25 @@ private fun DrawerNavRow(
                     overflow = TextOverflow.Ellipsis
                 )
             }
-            if (item.badgeCount > 0) {
+            if (item.pillLabel != null) {
+                val pColor = item.pillColor ?: tokens.goldAccent
+                Surface(
+                    shape = RoundedCornerShape(50),
+                    color = pColor.copy(alpha = 0.18f),
+                    border = BorderStroke(1.dp, pColor.copy(alpha = 0.4f))
+                ) {
+                    Text(
+                        text = item.pillLabel,
+                        style = EventDeskTypography.labelSmall.copy(
+                            fontSize = 9.sp,
+                            fontWeight = FontWeight.Bold,
+                            letterSpacing = 0.5.sp
+                        ),
+                        color = pColor,
+                        modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
+                    )
+                }
+            } else if (item.badgeCount > 0) {
                 Surface(
                     shape = RoundedCornerShape(50),
                     color = if (selected) tokens.goldAccent else tokens.goldAccent.copy(alpha = 0.20f)

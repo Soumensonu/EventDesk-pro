@@ -137,7 +137,7 @@ fun SupervisorDashboardScreen(
                         style = EventDeskTypography.titleLarge,
                         color = tokens.goldText
                     )
-                    StatusPill(label = "OFFLINE LOG", color = StatusEmerald)
+                    StatusPill(label = "LOCAL LOG", color = StatusEmerald)
                 }
                 Spacer(Modifier.height(14.dp))
                 Row(

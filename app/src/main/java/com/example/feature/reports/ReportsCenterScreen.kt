@@ -273,19 +273,19 @@ fun ReportsCenterScreen(
                 val lowStock = stockState.inventory.filter { it.stockType == "ONE_TIME_CONSUMABLE" && it.lowStockThreshold > 0 && it.totalOwnQty <= it.lowStockThreshold }
                 Triple(
                     listOf(
-                        "Assets" to "${stockState.inventory.count { it.stockType != "ONE_TIME_CONSUMABLE" }}",
-                        "One-Time" to "${stockState.inventory.count { it.stockType == "ONE_TIME_CONSUMABLE" }}",
+                        "Reusable" to "${stockState.inventory.count { it.stockType != "ONE_TIME_CONSUMABLE" }}",
+                        "Disposable / Fuel" to "${stockState.inventory.count { it.stockType == "ONE_TIME_CONSUMABLE" }}",
                         "Low Stock" to "${lowStock.size}"
                     ),
                     listOf(
                         ReportPdfSection(
-                            "Returnable Asset Usage & ROI",
+                            "Reusable Items Usage & ROI",
                             stockState.inventory.filter { it.stockType != "ONE_TIME_CONSUMABLE" }.map { it ->
                                 "${it.itemName} (Events: ${it.totalEventsUsed}, Trips: ${it.cumulativeDispatchedQty})" to if (it.totalRevenueEarned > 0) "ROI ${formatInr(it.totalRevenueEarned.toLong())}" else "Own ${it.totalOwnQty} ${it.unit}"
                             }
                         ),
                         ReportPdfSection(
-                            "Low-Stock One-Time Consumables",
+                            "Low-Stock Disposable / Fuel",
                             lowStock.map { "${it.itemName} (Min ${it.lowStockThreshold})" to "${it.totalOwnQty} ${it.unit}" }
                         )
                     ),
@@ -582,11 +582,11 @@ fun ReportsCenterScreen(
                         GlassCard(cornerRadius = 18.dp, strong = true, contentPadding = PaddingValues(14.dp)) {
                             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                                 Column {
-                                    Text("Returnable", style = EventDeskTypography.labelSmall, color = tokens.textMuted)
+                                    Text("Reusable Items", style = EventDeskTypography.labelSmall, color = tokens.textMuted)
                                     Text("${stockState.inventory.count { it.stockType != "ONE_TIME_CONSUMABLE" }}", style = EventDeskTypography.headlineLarge, color = tokens.textPrimary)
                                 }
                                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                                    Text("One-Time", style = EventDeskTypography.labelSmall, color = tokens.textMuted)
+                                    Text("Disposable / Fuel", style = EventDeskTypography.labelSmall, color = tokens.textMuted)
                                     Text("${stockState.inventory.count { it.stockType == "ONE_TIME_CONSUMABLE" }}", style = EventDeskTypography.headlineLarge, color = tokens.goldText)
                                 }
                                 Column(horizontalAlignment = Alignment.End) {

@@ -61,33 +61,45 @@ fun GlassCard(
 ) {
     val tokens = EventDeskTokens.current
     val shape = RoundedCornerShape(cornerRadius)
-    val fill = if (strong) tokens.glassFillStrong else tokens.glassFill
-    val borderColor = if (goldBorder) tokens.glassBorder else tokens.subtleBorder
+    val topColor = if (strong) tokens.cardStrongTop else tokens.cardTop
+    val bottomColor = if (strong) tokens.cardStrongBottom else tokens.cardBottom
+    val elevation = if (strong) 12.dp else 8.dp
+
+    val borderBrush = remember(tokens.isDark, goldBorder, strong) {
+        if (goldBorder) {
+            Brush.verticalGradient(
+                colors = listOf(
+                    if (tokens.isDark) Color.White.copy(alpha = 0.14f) else tokens.glassBorder.copy(alpha = 0.7f),
+                    tokens.glassBorder.copy(alpha = if (strong) 0.85f else 0.5f),
+                    if (tokens.isDark) Color.White.copy(alpha = 0.03f) else tokens.subtleBorder.copy(alpha = 0.35f)
+                )
+            )
+        } else {
+            Brush.verticalGradient(
+                colors = listOf(
+                    if (tokens.isDark) Color.White.copy(alpha = 0.14f) else Color.White,
+                    if (tokens.isDark) Color.White.copy(alpha = 0.05f) else tokens.subtleBorder,
+                    Color.Transparent
+                )
+            )
+        }
+    }
 
     val baseModifier = modifier
-        .then(
-            if (!tokens.isDark) {
-                Modifier.shadow(
-                    elevation = 6.dp,
-                    shape = shape,
-                    ambientColor = Color(0x18000000),
-                    spotColor = Color(0x14000000)
-                )
-            } else {
-                Modifier
-            }
+        .shadow(
+            elevation = elevation,
+            shape = shape,
+            ambientColor = tokens.shadowAmbient,
+            spotColor = tokens.shadowSpot
         )
         .clip(shape)
         .background(
-            brush = Brush.linearGradient(
-                colors = listOf(
-                    fill,
-                    fill.copy(alpha = (fill.alpha * 0.88f).coerceIn(0f, 1f))
-                )
+            brush = Brush.verticalGradient(
+                colors = listOf(topColor, bottomColor)
             ),
             shape = shape
         )
-        .border(BorderStroke(1.dp, borderColor), shape)
+        .border(BorderStroke(1.dp, borderBrush), shape)
         .then(
             if (onClick != null) {
                 Modifier.clickable(

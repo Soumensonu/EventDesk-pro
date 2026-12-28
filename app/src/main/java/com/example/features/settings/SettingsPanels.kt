@@ -760,7 +760,7 @@ internal fun UpdatesAboutPanel(
     val tokens = EventDeskTokens.current
     SettingsSubPanelScaffold(
         title = "App Updates & About",
-        subtitle = "Version info, updates & offline-first privacy",
+        subtitle = "Version info, updates & hybrid privacy",
         onBack = onBack,
         testTag = "panel_updates_about"
     ) {
@@ -812,19 +812,19 @@ internal fun UpdatesAboutPanel(
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Icon(Icons.Rounded.Shield, contentDescription = null, tint = StatusEmerald)
                 Spacer(Modifier.width(8.dp))
-                Text("Offline-First Privacy", style = EventDeskTypography.titleLarge, color = tokens.textPrimary)
+                Text("Hybrid Local + Online", style = EventDeskTypography.titleLarge, color = tokens.textPrimary)
             }
             Spacer(Modifier.height(8.dp))
             Text(
-                text = "All events, ledgers, recipes, stock counts, and client details live securely on your device first. No mandatory cloud server is required to run your business.",
+                text = "Your events, ledgers, recipes, stock counts, and client records are saved locally on your device so everything works even without internet. When online, AI Assistant, Cloud Sync, and App Updates connect seamlessly.",
                 style = EventDeskTypography.bodyMedium,
                 color = tokens.textPrimary
             )
-            Spacer(Modifier.height(8.dp))
+            Spacer(Modifier.height(10.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                StatusPill(label = "Device-First", color = StatusEmerald, dotVisible = false)
-                StatusPill(label = "Encrypted Packs", color = tokens.goldAccent, dotVisible = false)
-                StatusPill(label = "Privacy Eye", color = StatusSapphire, dotVisible = false)
+                StatusPill(label = "Local Ready", color = StatusEmerald, dotVisible = false)
+                StatusPill(label = "Online AI & Sync", color = StatusSapphire, dotVisible = false)
+                StatusPill(label = "Privacy Eye", color = tokens.goldAccent, dotVisible = false)
             }
         }
     }

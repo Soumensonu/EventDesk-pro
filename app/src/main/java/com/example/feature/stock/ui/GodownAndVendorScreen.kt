@@ -75,13 +75,18 @@ import com.example.core.types.EventRecord
 import com.example.core.types.SyncStatus
 import com.example.feature.stock.domain.AvailabilityEngine
 import com.example.feature.stock.domain.OwnershipMode
+import com.example.feature.stock.domain.STOCK_UNITS
 import com.example.feature.stock.domain.StockCategory
 import com.example.feature.stock.domain.StockType
 import com.example.feature.stock.domain.TrackingMode
+import com.example.feature.stock.domain.filterDecimalInput
 import com.example.feature.stock.domain.formatStockDate
 import com.example.feature.stock.domain.formatStockFullDate
+import com.example.feature.stock.domain.isDecimalStockUnit
+import com.example.feature.stock.domain.parseStockQtyInput
 import com.example.ui.components.EventDeskDropdownField
 import com.example.ui.components.EventDeskSheetActions
+import com.example.ui.components.MoreDetailsSection
 import com.example.ui.theme.CurrencyText
 import com.example.ui.theme.EventDeskTokens
 import com.example.ui.theme.EventDeskTypography
@@ -94,8 +99,8 @@ import com.example.ui.theme.StatusPill
 import java.util.Locale
 
 private enum class StockHubTab(val label: String) {
-    RETURNABLE("Returnable Assets"),
-    CONSUMABLES("One-Time Items"),
+    RETURNABLE("Reusable Items"),
+    CONSUMABLES("Disposable / Fuel"),
     RATE_CHARTS("Rate Charts"),
     VENDORS("Vendors")
 }
@@ -192,7 +197,7 @@ fun GodownAndVendorScreen(
                 Column(modifier = Modifier.weight(1f)) {
                     Text("Stock & Vendors", style = EventDeskTypography.displayMedium, color = tokens.textPrimary)
                     Text(
-                        text = if (isOwner) "Assets, Consumables, Rates & Vendor CRM" else "Godown Counts, Audits & Vendor Contacts",
+                        text = if (isOwner) "Reusable Items, Fuel, Rates & Vendors" else "Godown Counts, Audits & Vendor Contacts",
                         style = EventDeskTypography.labelMedium,
                         color = tokens.textMuted
                     )
@@ -257,7 +262,7 @@ fun GodownAndVendorScreen(
                                 Icon(Icons.Rounded.Inventory2, contentDescription = null, tint = StatusAmber, modifier = Modifier.size(16.dp))
                                 Spacer(Modifier.width(6.dp))
                                 Text(
-                                    text = "$lowStockCount One-Time Item${if (lowStockCount > 1) "s" else ""} running low in godown • Tap to view",
+                                    text = "$lowStockCount Disposable / Fuel item${if (lowStockCount > 1) "s" else ""} running low • Tap to view",
                                     style = EventDeskTypography.labelLarge,
                                     color = StatusAmber
                                 )
@@ -380,7 +385,7 @@ fun GodownAndVendorScreen(
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Text("Returnable Assets (${returnableItems.size})", style = EventDeskTypography.titleLarge, color = tokens.textPrimary)
+                            Text("Reusable Items (${returnableItems.size})", style = EventDeskTypography.titleLarge, color = tokens.textPrimary)
                             Surface(
                                 onClick = { addItemDefaultType = StockType.RETURNABLE_ASSET },
                                 shape = RoundedCornerShape(12.dp),
@@ -416,7 +421,7 @@ fun GodownAndVendorScreen(
                         val isRentOnly = item.ownershipMode == OwnershipMode.RENT_ONLY.name
                         val isSingleAsset = item.trackingMode == TrackingMode.SINGLE_ASSET.name
                         val hasBooked = availability.bookedByOthersQty > 0
-                        val shortageOnDate = !isRentOnly && availability.bookedByOthersQty > (item.totalOwnQty - item.underRepairQty).coerceAtLeast(0)
+                        val shortageOnDate = !isRentOnly && availability.bookedByOthersQty > (item.totalOwnQty - item.underRepairQty - item.writtenOffQty).coerceAtLeast(0)
 
                         GlassCard(
                             cornerRadius = 18.dp,
@@ -427,7 +432,7 @@ fun GodownAndVendorScreen(
                                 Column(modifier = Modifier.weight(1f)) {
                                     Text(item.itemName, style = EventDeskTypography.titleMedium, color = tokens.textPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                     Text(
-                                        text = "${runCatching { StockCategory.valueOf(item.category).label }.getOrDefault(item.category)} • ${if (isSingleAsset) "Single Asset" else "Bulk Quantity"}",
+                                        text = "${runCatching { StockCategory.valueOf(item.category).label }.getOrDefault(item.category)} • ${if (isSingleAsset) "Single Asset" else "Total Count"}",
                                         style = EventDeskTypography.labelSmall,
                                         color = tokens.textMuted
                                     )
@@ -512,7 +517,7 @@ fun GodownAndVendorScreen(
                                 )
                                 Spacer(Modifier.height(2.dp))
                                 Text(
-                                    text = "Lifecycle: ${item.totalEventsUsed} / ${item.estimatedLifeEvents} events",
+                                    text = "Approx. Life: ${item.totalEventsUsed} / ${item.estimatedLifeEvents} events",
                                     style = EventDeskTypography.labelSmall,
                                     color = tokens.textMuted
                                 )
@@ -560,11 +565,11 @@ fun GodownAndVendorScreen(
                                         CurrencyText(item.defaultRentalRate, privacyMasked, EventDeskTypography.labelLarge, tokens.goldText)
                                     }
                                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                                        Text("Vendor Pen.", style = EventDeskTypography.labelSmall, color = tokens.textMuted)
+                                        Text("Vendor Fine", style = EventDeskTypography.labelSmall, color = tokens.textMuted)
                                         CurrencyText(item.vendorPenaltyRate, privacyMasked, EventDeskTypography.labelLarge, StatusCrimson)
                                     }
                                     Column(horizontalAlignment = Alignment.End) {
-                                        Text("Client Rec.", style = EventDeskTypography.labelSmall, color = tokens.textMuted)
+                                        Text("Damage Charge", style = EventDeskTypography.labelSmall, color = tokens.textMuted)
                                         CurrencyText(item.clientRecoveryRate, privacyMasked, EventDeskTypography.labelLarge, StatusAmber)
                                     }
                                 }
@@ -584,7 +589,7 @@ fun GodownAndVendorScreen(
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Text("One-Time Items (${consumableItems.size})", style = EventDeskTypography.titleLarge, color = tokens.textPrimary)
+                            Text("Disposable / Fuel (${consumableItems.size})", style = EventDeskTypography.titleLarge, color = tokens.textPrimary)
                             Surface(
                                 onClick = { addItemDefaultType = StockType.ONE_TIME_CONSUMABLE },
                                 shape = RoundedCornerShape(12.dp),
@@ -609,9 +614,9 @@ fun GodownAndVendorScreen(
                     if (consumableItems.isEmpty()) {
                         item {
                             GlassCard(cornerRadius = 18.dp, contentPadding = PaddingValues(18.dp)) {
-                                Text("No one-time consumables added yet.", style = EventDeskTypography.titleMedium, color = tokens.textPrimary)
+                                Text("No disposable or fuel items added yet.", style = EventDeskTypography.titleMedium, color = tokens.textPrimary)
                                 Spacer(Modifier.height(4.dp))
-                                Text("Track fuel gels, tissue packs, tapes, ribbons, or zip ties that are permanently deducted when used.", style = EventDeskTypography.bodyMedium, color = tokens.textMuted)
+                                Text("Track diesel, fuel gels, tissue packs, tapes, ribbons, or zip ties that are deducted when used.", style = EventDeskTypography.bodyMedium, color = tokens.textMuted)
                             }
                         }
                     }
@@ -627,7 +632,7 @@ fun GodownAndVendorScreen(
                                 Column(modifier = Modifier.weight(1f)) {
                                     Text(item.itemName, style = EventDeskTypography.titleMedium, color = tokens.textPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                     Text(
-                                        text = "${runCatching { StockCategory.valueOf(item.category).label }.getOrDefault(item.category)} • One-Time Consumable",
+                                        text = "${runCatching { StockCategory.valueOf(item.category).label }.getOrDefault(item.category)} • Disposable / Fuel",
                                         style = EventDeskTypography.labelSmall,
                                         color = tokens.textMuted
                                     )
@@ -735,12 +740,12 @@ fun GodownAndVendorScreen(
                     item {
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             SelectableMiniChip(
-                                label = "Returnable Rental & Penalty",
+                                label = "Reusable Rent & Fine",
                                 selected = !showConsumableRateChart,
                                 onClick = { showConsumableRateChart = false }
                             )
                             SelectableMiniChip(
-                                label = "One-Time Cost & Selling",
+                                label = "Disposable / Fuel Rates",
                                 selected = showConsumableRateChart,
                                 onClick = { showConsumableRateChart = true }
                             )
@@ -803,11 +808,11 @@ fun GodownAndVendorScreen(
                                         CurrencyText(item.defaultRentalRate, privacyMasked, EventDeskTypography.labelLarge, tokens.goldText)
                                     }
                                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                                        Text("Vendor Pen.", style = EventDeskTypography.labelSmall, color = tokens.textMuted)
+                                        Text("Vendor Fine", style = EventDeskTypography.labelSmall, color = tokens.textMuted)
                                         CurrencyText(item.vendorPenaltyRate, privacyMasked, EventDeskTypography.labelLarge, StatusCrimson)
                                     }
                                     Column(horizontalAlignment = Alignment.End) {
-                                        Text("Client Rec.", style = EventDeskTypography.labelSmall, color = tokens.textMuted)
+                                        Text("Damage Charge", style = EventDeskTypography.labelSmall, color = tokens.textMuted)
                                         CurrencyText(item.clientRecoveryRate, privacyMasked, EventDeskTypography.labelLarge, StatusAmber)
                                     }
                                 }
@@ -1095,23 +1100,26 @@ private fun InventoryItemEditorDialog(
         )
     }
     var unit by remember { mutableStateOf(existing?.unit ?: "pcs") }
-    var totalOwn by remember { mutableStateOf((existing?.totalOwnQty ?: 0).toString()) }
-    var repairQty by remember { mutableStateOf((existing?.underRepairQty ?: 0).toString()) }
-    var writtenOff by remember { mutableStateOf((existing?.writtenOffQty ?: 0).toString()) }
-    var lowStockThreshold by remember { mutableStateOf((existing?.lowStockThreshold ?: 0).toString()) }
-    var estimatedLife by remember { mutableStateOf((existing?.estimatedLifeEvents ?: 0).toString()) }
-    var rentRate by remember { mutableStateOf((existing?.defaultRentalRate ?: 0L).toString()) }
-    var vendorPen by remember { mutableStateOf((existing?.vendorPenaltyRate ?: 0L).toString()) }
-    var clientRec by remember { mutableStateOf((existing?.clientRecoveryRate ?: 0L).toString()) }
+    var totalOwn by remember { mutableStateOf(existing?.totalOwnQty?.takeIf { it > 0 }?.toString() ?: "") }
+    var repairQty by remember { mutableStateOf(existing?.underRepairQty?.takeIf { it > 0 }?.toString() ?: "") }
+    var writtenOff by remember { mutableStateOf(existing?.writtenOffQty?.takeIf { it > 0 }?.toString() ?: "") }
+    var lowStockThreshold by remember { mutableStateOf(existing?.lowStockThreshold?.takeIf { it > 0 }?.toString() ?: "") }
+    var estimatedLife by remember { mutableStateOf(existing?.estimatedLifeEvents?.takeIf { it > 0 }?.toString() ?: "") }
+    var rentRate by remember { mutableStateOf(existing?.defaultRentalRate?.takeIf { it > 0L }?.toString() ?: "") }
+    var vendorPen by remember { mutableStateOf(existing?.vendorPenaltyRate?.takeIf { it > 0L }?.toString() ?: "") }
+    var clientRec by remember { mutableStateOf(existing?.clientRecoveryRate?.takeIf { it > 0L }?.toString() ?: "") }
     var costPrice by remember {
-        mutableStateOf(if ((existing?.purchaseCostPrice ?: 0.0) > 0.0) existing?.purchaseCostPrice?.toLong().toString() else "0")
+        mutableStateOf(if ((existing?.purchaseCostPrice ?: 0.0) > 0.0) existing?.purchaseCostPrice?.toLong().toString() else "")
     }
     var sellingRate by remember {
-        mutableStateOf(if ((existing?.clientSellingRate ?: 0.0) > 0.0) existing?.clientSellingRate?.toLong().toString() else "0")
+        mutableStateOf(if ((existing?.clientSellingRate ?: 0.0) > 0.0) existing?.clientSellingRate?.toLong().toString() else "")
     }
     var notes by remember { mutableStateOf(existing?.notes ?: "") }
+    var showMoreDetails by remember { mutableStateOf(false) }
 
     val isConsumable = stockType == StockType.ONE_TIME_CONSUMABLE
+    val isDecimalUnit = isDecimalStockUnit(unit)
+    val parsedTotalOwn = parseStockQtyInput(totalOwn) ?: 0
 
     Dialog(
         onDismissRequest = {},
@@ -1137,10 +1145,17 @@ private fun InventoryItemEditorDialog(
                     .verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                OutlinedTextField(value = name, onValueChange = { name = it }, label = { Text("Item Name") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(
+                    value = name,
+                    onValueChange = { name = it },
+                    label = { Text("Item Name *") },
+                    placeholder = { Text(if (isConsumable) "e.g., Diesel (Generator)" else "e.g., Banquet Chair") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
 
                 EventDeskDropdownField(
-                    label = "Stock Type",
+                    label = "Item Type",
                     selectedText = stockType.label,
                     options = StockType.entries,
                     optionLabel = { it.label },
@@ -1161,7 +1176,7 @@ private fun InventoryItemEditorDialog(
                     EventDeskDropdownField(
                         label = "Unit",
                         selectedText = unit,
-                        options = listOf("pcs", "set", "pair", "sqft", "roll", "box", "pack", "mtr", "kg"),
+                        options = STOCK_UNITS,
                         optionLabel = { it },
                         onSelect = { unit = it },
                         modifier = Modifier.weight(0.7f),
@@ -1169,63 +1184,155 @@ private fun InventoryItemEditorDialog(
                     )
                 }
 
-                if (!isConsumable) {
-                    LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        items(OwnershipMode.entries) { m ->
-                            SelectableMiniChip(label = m.label, selected = mode == m, onClick = { mode = m })
-                        }
-                    }
-
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        EventDeskDropdownField(
-                            label = "Tracking Mode",
-                            selectedText = trackingMode.label,
-                            options = TrackingMode.entries,
-                            optionLabel = { it.label },
-                            onSelect = { trackingMode = it },
-                            modifier = Modifier.weight(1.2f),
-                            testTag = "inventory_tracking_mode_dropdown"
-                        )
-                        if (trackingMode == TrackingMode.BULK_QUANTITY) {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(
+                        value = totalOwn,
+                        onValueChange = { totalOwn = if (isDecimalUnit) filterDecimalInput(it) else it.filter(Char::isDigit) },
+                        label = { Text(if (isConsumable) "In Stock Qty" else "Total Own Qty") },
+                        placeholder = { Text(if (isDecimalUnit) "e.g., 2.5" else "e.g., 50") },
+                        supportingText = if (totalOwn.contains(".") && parsedTotalOwn > 0) {
+                            { Text("Saved as $parsedTotalOwn $unit", color = tokens.textMuted) }
+                        } else null,
+                        singleLine = true,
+                        keyboardOptions = KeyboardOptions(keyboardType = if (isDecimalUnit) KeyboardType.Decimal else KeyboardType.Number),
+                        modifier = Modifier.weight(1f)
+                    )
+                    if (isOwner) {
+                        if (isConsumable) {
                             OutlinedTextField(
-                                value = estimatedLife,
-                                onValueChange = { estimatedLife = it.filter(Char::isDigit) },
-                                label = { Text("Est. Life Events") },
+                                value = costPrice,
+                                onValueChange = { costPrice = filterDecimalInput(it) },
+                                label = { Text("Cost Price ₹") },
+                                placeholder = { Text("e.g., 95") },
+                                singleLine = true,
+                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                                modifier = Modifier.weight(1f)
+                            )
+                        } else {
+                            OutlinedTextField(
+                                value = rentRate,
+                                onValueChange = { rentRate = it.filter(Char::isDigit) },
+                                label = { Text("Rent Rate ₹") },
+                                placeholder = { Text("e.g., 150") },
                                 singleLine = true,
                                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                                modifier = Modifier.weight(0.8f)
+                                modifier = Modifier.weight(1f)
                             )
                         }
                     }
                 }
 
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedTextField(value = totalOwn, onValueChange = { totalOwn = it.filter(Char::isDigit) }, label = { Text(if (isConsumable) "In Stock Qty" else "Total Own") }, singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), modifier = Modifier.weight(1f))
-                    if (isConsumable) {
-                        OutlinedTextField(value = lowStockThreshold, onValueChange = { lowStockThreshold = it.filter(Char::isDigit) }, label = { Text("Low Alert Qty") }, singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), modifier = Modifier.weight(1f))
-                    } else {
-                        OutlinedTextField(value = repairQty, onValueChange = { repairQty = it.filter(Char::isDigit) }, label = { Text("Repair") }, singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), modifier = Modifier.weight(1f))
-                        OutlinedTextField(value = writtenOff, onValueChange = { writtenOff = it.filter(Char::isDigit) }, label = { Text("Lost") }, singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), modifier = Modifier.weight(1f))
-                    }
-                }
+                MoreDetailsSection(
+                    expanded = showMoreDetails,
+                    onToggle = { showMoreDetails = !showMoreDetails },
+                    testTag = "inventory_more_details_toggle"
+                ) {
+                    if (!isConsumable) {
+                        LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            items(OwnershipMode.entries) { m ->
+                                SelectableMiniChip(label = m.label, selected = mode == m, onClick = { mode = m })
+                            }
+                        }
 
-                // STRICT RBAC: Rate inputs only visible/editable by Owner
-                if (isOwner) {
-                    if (isConsumable) {
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            OutlinedTextField(value = costPrice, onValueChange = { costPrice = it.filter { ch -> ch.isDigit() || ch == '.' } }, label = { Text("Cost Price ₹") }, singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), modifier = Modifier.weight(1f))
-                            OutlinedTextField(value = sellingRate, onValueChange = { sellingRate = it.filter { ch -> ch.isDigit() || ch == '.' } }, label = { Text("Selling Rate ₹") }, singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), modifier = Modifier.weight(1f))
+                            EventDeskDropdownField(
+                                label = "Tracking Mode",
+                                selectedText = trackingMode.label,
+                                options = TrackingMode.entries,
+                                optionLabel = { it.label },
+                                onSelect = { trackingMode = it },
+                                modifier = Modifier.weight(1.2f),
+                                testTag = "inventory_tracking_mode_dropdown"
+                            )
+                            if (trackingMode == TrackingMode.BULK_QUANTITY) {
+                                OutlinedTextField(
+                                    value = estimatedLife,
+                                    onValueChange = { estimatedLife = it.filter(Char::isDigit) },
+                                    label = { Text("Approx. Life") },
+                                    placeholder = { Text("e.g., 50") },
+                                    singleLine = true,
+                                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                                    modifier = Modifier.weight(0.8f)
+                                )
+                            }
+                        }
+
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            OutlinedTextField(
+                                value = repairQty,
+                                onValueChange = { repairQty = it.filter(Char::isDigit) },
+                                label = { Text("Repair Qty") },
+                                placeholder = { Text("e.g., 2") },
+                                singleLine = true,
+                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                                modifier = Modifier.weight(1f)
+                            )
+                            OutlinedTextField(
+                                value = writtenOff,
+                                onValueChange = { writtenOff = it.filter(Char::isDigit) },
+                                label = { Text("Lost Qty") },
+                                placeholder = { Text("e.g., 1") },
+                                singleLine = true,
+                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                                modifier = Modifier.weight(1f)
+                            )
                         }
                     } else {
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            OutlinedTextField(value = rentRate, onValueChange = { rentRate = it.filter(Char::isDigit) }, label = { Text("Rent ₹") }, singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), modifier = Modifier.weight(1f))
-                            OutlinedTextField(value = vendorPen, onValueChange = { vendorPen = it.filter(Char::isDigit) }, label = { Text("V.Pen ₹") }, singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), modifier = Modifier.weight(1f))
-                            OutlinedTextField(value = clientRec, onValueChange = { clientRec = it.filter(Char::isDigit) }, label = { Text("C.Rec ₹") }, singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), modifier = Modifier.weight(1f))
+                        OutlinedTextField(
+                            value = lowStockThreshold,
+                            onValueChange = { lowStockThreshold = if (isDecimalUnit) filterDecimalInput(it) else it.filter(Char::isDigit) },
+                            label = { Text("Low Alert Qty ($unit)") },
+                            placeholder = { Text("e.g., 10") },
+                            singleLine = true,
+                            keyboardOptions = KeyboardOptions(keyboardType = if (isDecimalUnit) KeyboardType.Decimal else KeyboardType.Number),
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                    }
+
+                    // Owner-only secondary rates
+                    if (isOwner) {
+                        if (isConsumable) {
+                            OutlinedTextField(
+                                value = sellingRate,
+                                onValueChange = { sellingRate = filterDecimalInput(it) },
+                                label = { Text("Selling Rate ₹") },
+                                placeholder = { Text("e.g., 120") },
+                                singleLine = true,
+                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                        } else {
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                OutlinedTextField(
+                                    value = vendorPen,
+                                    onValueChange = { vendorPen = it.filter(Char::isDigit) },
+                                    label = { Text("Vendor Fine ₹") },
+                                    placeholder = { Text("e.g., 300") },
+                                    singleLine = true,
+                                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                                    modifier = Modifier.weight(1f)
+                                )
+                                OutlinedTextField(
+                                    value = clientRec,
+                                    onValueChange = { clientRec = it.filter(Char::isDigit) },
+                                    label = { Text("Damage Charge ₹") },
+                                    placeholder = { Text("e.g., 500") },
+                                    singleLine = true,
+                                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                                    modifier = Modifier.weight(1f)
+                                )
+                            }
                         }
                     }
-                }
 
-                OutlinedTextField(value = notes, onValueChange = { notes = it }, label = { Text("Notes / Spec") }, modifier = Modifier.fillMaxWidth())
+                    OutlinedTextField(
+                        value = notes,
+                        onValueChange = { notes = it },
+                        label = { Text("Notes / Spec") },
+                        placeholder = { Text("Size, color, or godown rack...") },
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
             }
 
             EventDeskSheetActions(
@@ -1244,7 +1351,7 @@ private fun InventoryItemEditorDialog(
                             itemName = name.trim(),
                             category = category.name,
                             ownershipMode = if (isConsumable) OwnershipMode.OWN_ONLY.name else mode.name,
-                            totalOwnQty = totalOwn.toIntOrNull() ?: 0,
+                            totalOwnQty = parsedTotalOwn,
                             underRepairQty = if (isConsumable) 0 else (repairQty.toIntOrNull() ?: 0),
                             writtenOffQty = if (isConsumable) 0 else (writtenOff.toIntOrNull() ?: 0),
                             defaultRentalRate = if (isOwner && !isConsumable) rentRate.toLongOrNull() ?: 0L else (existing?.defaultRentalRate ?: 0L),
@@ -1255,7 +1362,7 @@ private fun InventoryItemEditorDialog(
                             stockType = stockType.name,
                             purchaseCostPrice = if (isOwner && isConsumable) costPrice.toDoubleOrNull() ?: 0.0 else (existing?.purchaseCostPrice ?: 0.0),
                             clientSellingRate = if (isOwner && isConsumable) sellingRate.toDoubleOrNull() ?: 0.0 else (existing?.clientSellingRate ?: 0.0),
-                            lowStockThreshold = if (isConsumable) lowStockThreshold.toIntOrNull() ?: 0 else 0,
+                            lowStockThreshold = if (isConsumable) (parseStockQtyInput(lowStockThreshold) ?: 0) else 0,
                             trackingMode = if (isConsumable) TrackingMode.BULK_QUANTITY.name else trackingMode.name,
                             totalEventsUsed = existing?.totalEventsUsed ?: 0,
                             cumulativeDispatchedQty = existing?.cumulativeDispatchedQty ?: 0,
@@ -1282,10 +1389,11 @@ private fun VendorEditorDialog(
     var phone by remember { mutableStateOf(existing?.phone ?: "") }
     var category by remember { mutableStateOf(existing?.category ?: "Furniture & Tent") }
     var address by remember { mutableStateOf(existing?.address ?: "") }
-    var creditDays by remember { mutableStateOf((existing?.defaultCreditDays ?: 7).toString()) }
+    var creditDays by remember { mutableStateOf(existing?.defaultCreditDays?.takeIf { it > 0 }?.toString() ?: "") }
     var isBackup by remember { mutableStateOf(existing?.isBackupVendor ?: false) }
     var backupForCategory by remember { mutableStateOf(existing?.backupForCategory ?: category) }
     var notes by remember { mutableStateOf(existing?.notes ?: "") }
+    var showMoreDetails by remember { mutableStateOf(false) }
 
     Dialog(
         onDismissRequest = {},
@@ -1311,55 +1419,95 @@ private fun VendorEditorDialog(
                     .verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                OutlinedTextField(value = name, onValueChange = { name = it }, label = { Text("Vendor Name") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-                OutlinedTextField(value = phone, onValueChange = { phone = it }, label = { Text("Phone") }, singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone), modifier = Modifier.fillMaxWidth())
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    EventDeskDropdownField(
-                        label = "Category",
-                        selectedText = category,
-                        options = VENDOR_CATEGORIES,
-                        optionLabel = { it },
-                        onSelect = { category = it },
-                        modifier = Modifier.weight(1.3f),
-                        testTag = "vendor_category_dropdown"
-                    )
-                    OutlinedTextField(value = creditDays, onValueChange = { creditDays = it.filter(Char::isDigit) }, label = { Text("Credit Days") }, singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), modifier = Modifier.weight(0.7f))
-                }
-                OutlinedTextField(value = address, onValueChange = { address = it }, label = { Text("Address / Area") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-
-                Surface(
-                    shape = RoundedCornerShape(14.dp),
-                    color = tokens.glassFill,
-                    border = BorderStroke(1.dp, tokens.glassBorder),
+                OutlinedTextField(
+                    value = name,
+                    onValueChange = { name = it },
+                    label = { Text("Vendor Name *") },
+                    placeholder = { Text("e.g., Das Tent House") },
+                    singleLine = true,
                     modifier = Modifier.fillMaxWidth()
-                ) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 12.dp, vertical = 8.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text("Mark as Backup Vendor", style = EventDeskTypography.titleMedium, color = tokens.textPrimary)
-                            Text("Emergency standby option if main vendor delays", style = EventDeskTypography.labelSmall, color = tokens.textMuted)
-                        }
-                        Switch(checked = isBackup, onCheckedChange = { isBackup = it })
-                    }
-                }
+                )
+                OutlinedTextField(
+                    value = phone,
+                    onValueChange = { phone = it },
+                    label = { Text("Phone Number") },
+                    placeholder = { Text("e.g., 98300XXXXX") },
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
+                    modifier = Modifier.fillMaxWidth()
+                )
+                EventDeskDropdownField(
+                    label = "Service Category",
+                    selectedText = category,
+                    options = VENDOR_CATEGORIES,
+                    optionLabel = { it },
+                    onSelect = { category = it },
+                    testTag = "vendor_category_dropdown"
+                )
 
-                if (isBackup) {
-                    EventDeskDropdownField(
-                        label = "Backup For Category",
-                        selectedText = backupForCategory,
-                        options = VENDOR_CATEGORIES,
-                        optionLabel = { it },
-                        onSelect = { backupForCategory = it },
-                        testTag = "vendor_backup_category_dropdown"
+                MoreDetailsSection(
+                    expanded = showMoreDetails,
+                    onToggle = { showMoreDetails = !showMoreDetails },
+                    testTag = "vendor_more_details_toggle"
+                ) {
+                    OutlinedTextField(
+                        value = creditDays,
+                        onValueChange = { creditDays = it.filter(Char::isDigit) },
+                        label = { Text("Credit Days") },
+                        placeholder = { Text("e.g., 7") },
+                        singleLine = true,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    OutlinedTextField(
+                        value = address,
+                        onValueChange = { address = it },
+                        label = { Text("Address / Area") },
+                        placeholder = { Text("e.g., Park Circus, Kolkata") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+
+                    Surface(
+                        shape = RoundedCornerShape(14.dp),
+                        color = tokens.glassFill,
+                        border = BorderStroke(1.dp, tokens.glassBorder),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 12.dp, vertical = 8.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text("Mark as Backup Vendor", style = EventDeskTypography.titleMedium, color = tokens.textPrimary)
+                                Text("Emergency standby option if main vendor delays", style = EventDeskTypography.labelSmall, color = tokens.textMuted)
+                            }
+                            Switch(checked = isBackup, onCheckedChange = { isBackup = it })
+                        }
+                    }
+
+                    if (isBackup) {
+                        EventDeskDropdownField(
+                            label = "Backup For Category",
+                            selectedText = backupForCategory,
+                            options = VENDOR_CATEGORIES,
+                            optionLabel = { it },
+                            onSelect = { backupForCategory = it },
+                            testTag = "vendor_backup_category_dropdown"
+                        )
+                    }
+
+                    OutlinedTextField(
+                        value = notes,
+                        onValueChange = { notes = it },
+                        label = { Text("Notes") },
+                        placeholder = { Text("Rate terms, delivery hours...") },
+                        modifier = Modifier.fillMaxWidth()
                     )
                 }
-
-                OutlinedTextField(value = notes, onValueChange = { notes = it }, label = { Text("Notes") }, modifier = Modifier.fillMaxWidth())
             }
 
             EventDeskSheetActions(
@@ -1380,7 +1528,7 @@ private fun VendorEditorDialog(
                             category = category.trim().ifBlank { "General Rental" },
                             address = address.trim(),
                             notes = notes.trim(),
-                            defaultCreditDays = creditDays.toIntOrNull() ?: 0,
+                            defaultCreditDays = creditDays.toIntOrNull() ?: 7,
                             isBackupVendor = isBackup,
                             backupForCategory = if (isBackup) backupForCategory else null,
                             reliabilityScore = existing?.reliabilityScore ?: 5.0,

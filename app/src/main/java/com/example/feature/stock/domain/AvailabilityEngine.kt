@@ -53,7 +53,7 @@ object AvailabilityEngine {
         }
 
         val bookedByOthers = overlapping.sumOf { it.ownAllocatedQty }
-        val usableOwn = (item.totalOwnQty - item.underRepairQty).coerceAtLeast(0)
+        val usableOwn = (item.totalOwnQty - item.underRepairQty - item.writtenOffQty).coerceAtLeast(0)
         val availableOwn = (usableOwn - bookedByOthers).coerceAtLeast(0)
 
         val recommendedOwn = if (item.ownershipMode == OwnershipMode.RENT_ONLY.name) {
@@ -85,7 +85,8 @@ object AvailabilityEngine {
             recommendedOwnAlloc = recommendedOwn,
             shortageToRent = shortageToRent,
             hasClash = hasClash,
-            clashes = clashes
+            clashes = clashes,
+            writtenOffQty = item.writtenOffQty
         )
     }
 

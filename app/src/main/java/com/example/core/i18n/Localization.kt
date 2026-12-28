@@ -18,6 +18,7 @@ enum class AppLanguage(
 data class LocalizedStrings(
     val appTitle: String,
     val offlineReady: String,
+    val onlineReady: String = "Online Ready",
     val controlRoom: String,
     val activeEvents: String,
     val clientDues: String,
@@ -31,6 +32,7 @@ data class LocalizedStrings(
     val navEvents: String,
     val navStock: String,
     val navLedger: String,
+    val navMore: String = "More",
     val managerMode: String,
     val fieldMode: String,
     val createEvent: String,
@@ -46,7 +48,8 @@ data class LocalizedStrings(
 object LocalizationEngine {
     private val en = LocalizedStrings(
         appTitle = "EventDesk Pro",
-        offlineReady = "Offline Ready",
+        offlineReady = "Local Ready",
+        onlineReady = "Online Ready",
         controlRoom = "Control Room",
         activeEvents = "Active",
         clientDues = "Client Dues",
@@ -58,8 +61,9 @@ object LocalizationEngine {
         completed = "Completed",
         navHome = "Home",
         navEvents = "Events",
-        navStock = "Stock",
+        navStock = "Godown",
         navLedger = "Ledger",
+        navMore = "More",
         managerMode = "Manager Mode",
         fieldMode = "Field Mode",
         createEvent = "New Event",
@@ -73,7 +77,8 @@ object LocalizationEngine {
     )
 
     private val bn = en.copy(
-        offlineReady = "অফলাইন প্রস্তুত",
+        offlineReady = "লোকাল প্রস্তুত",
+        onlineReady = "অনলাইন প্রস্তুত",
         controlRoom = "কন্ট্রোল রুম",
         activeEvents = "চলমান",
         clientDues = "বকেয়া",
@@ -85,8 +90,9 @@ object LocalizationEngine {
         completed = "সম্পন্ন",
         navHome = "হোম",
         navEvents = "ইভেন্ট",
-        navStock = "স্টক",
+        navStock = "গোডাউন",
         navLedger = "খাতা",
+        navMore = "আরও",
         managerMode = "ম্যানেজার মোড",
         fieldMode = "ফিল্ড মোড",
         createEvent = "নতুন ইভেন্ট",
@@ -98,7 +104,8 @@ object LocalizationEngine {
     )
 
     private val hi = en.copy(
-        offlineReady = "ऑफ़लाइन तैयार",
+        offlineReady = "लोकल तैयार",
+        onlineReady = "ऑनलाइन तैयार",
         controlRoom = "कंट्रोल रूम",
         activeEvents = "सक्रिय",
         clientDues = "बकाया",
@@ -110,8 +117,9 @@ object LocalizationEngine {
         completed = "पूर्ण",
         navHome = "होम",
         navEvents = "इवेंट्स",
-        navStock = "स्टॉक",
+        navStock = "गोदाम",
         navLedger = "खाता",
+        navMore = "और",
         managerMode = "मैनेजर मोड",
         fieldMode = "फील्ड मोड",
         createEvent = "नया इवेंट",
@@ -123,7 +131,8 @@ object LocalizationEngine {
     )
 
     private val od = en.copy(
-        offlineReady = "ଅଫଲାଇନ୍ ପ୍ରସ୍ତୁତ",
+        offlineReady = "ଲୋକାଲ୍ ପ୍ରସ୍ତୁତ",
+        onlineReady = "ଅନଲାଇନ୍ ପ୍ରସ୍ତୁତ",
         controlRoom = "କଣ୍ଟ୍ରୋଲ୍ ରୁମ୍",
         activeEvents = "ସକ୍ରିୟ",
         clientDues = "ବାକି",
@@ -131,14 +140,16 @@ object LocalizationEngine {
         collectionProgress = "ସଂଗୃହୀତ",
         navHome = "ହୋମ୍",
         navEvents = "ଇଭେଣ୍ଟ",
-        navStock = "ଷ୍ଟକ୍",
+        navStock = "ଗୋଦାମ",
         navLedger = "ହିସାବ",
+        navMore = "ଅଧିକ",
         createEvent = "ନୂଆ ଇଭେଣ୍ଟ",
         settings = "ସେଟିଂସ୍"
     )
 
     private val ta = en.copy(
-        offlineReady = "ஆஃப்லைன் தயார்",
+        offlineReady = "உள்ளூர் தயார்",
+        onlineReady = "ஆன்லைன் தயார்",
         controlRoom = "கட்டுப்பாட்டு அறை",
         activeEvents = "நடப்பில்",
         clientDues = "நிலுவை",
@@ -146,14 +157,16 @@ object LocalizationEngine {
         collectionProgress = "வசூல்",
         navHome = "முகப்பு",
         navEvents = "நிகழ்வுகள்",
-        navStock = "இருப்பு",
+        navStock = "கிடங்கு",
         navLedger = "கணக்கு",
+        navMore = "மேலும்",
         createEvent = "புதிய நிகழ்வு",
         settings = "அமைப்புகள்"
     )
 
     private val te = en.copy(
-        offlineReady = "ఆఫ్‌లైన్ సిద్ధం",
+        offlineReady = "లోకల్ సిద్ధం",
+        onlineReady = "ఆన్‌లైన్ సిద్ధం",
         controlRoom = "కంట్రోల్ రూమ్",
         activeEvents = "క్రియాశీల",
         clientDues = "బకాయిలు",
@@ -161,14 +174,16 @@ object LocalizationEngine {
         collectionProgress = "వసూలు",
         navHome = "హోమ్",
         navEvents = "ఈవెంట్స్",
-        navStock = "స్టాక్",
+        navStock = "గోడౌన్",
         navLedger = "లెడ్జర్",
+        navMore = "మరిన్ని",
         createEvent = "కొత్త ఈవెంట్",
         settings = "సెట్టింగ్‌లు"
     )
 
     private val kn = en.copy(
-        offlineReady = "ಆಫ್‌ಲೈನ್ ಸಿದ್ಧ",
+        offlineReady = "ಲೋಕಲ್ ಸಿದ್ಧ",
+        onlineReady = "ಆನ್‌ಲೈನ್ ಸಿದ್ಧ",
         controlRoom = "ಕಂಟ್ರೋಲ್ ರೂಮ್",
         activeEvents = "ಸಕ್ರಿಯ",
         clientDues = "ಬಾಕಿ",
@@ -176,14 +191,16 @@ object LocalizationEngine {
         collectionProgress = "ಸಂಗ್ರಹಣೆ",
         navHome = "ಹೋಮ್",
         navEvents = "ಈವೆಂಟ್ಸ್",
-        navStock = "ಸ್ಟಾಕ್",
+        navStock = "ಗೋಡೌನ್",
         navLedger = "ಲೆಡ್ಜರ್",
+        navMore = "ಇನ್ನಷ್ಟು",
         createEvent = "ಹೊಸ ಈವೆಂಟ್",
         settings = "ಸೆಟ್ಟಿಂಗ್ಸ್"
     )
 
     private val ml = en.copy(
-        offlineReady = "ഓഫ്‌ലൈൻ തയ്യാർ",
+        offlineReady = "ലോക്കൽ തയ്യാർ",
+        onlineReady = "ഓൺലൈൻ തയ്യാർ",
         controlRoom = "കൺട്രോൾ റൂം",
         activeEvents = "സജീവം",
         clientDues = "ബാക്കി",
@@ -191,8 +208,9 @@ object LocalizationEngine {
         collectionProgress = "ശേഖരിച്ചത്",
         navHome = "ഹോം",
         navEvents = "ഇവന്റുകൾ",
-        navStock = "സ്റ്റോക്ക്",
+        navStock = "ഗോഡൗൺ",
         navLedger = "ലെഡ്ജർ",
+        navMore = "കൂടുതൽ",
         createEvent = "പുതിയ ഇവന്റ്",
         settings = "ക്രമീകരണങ്ങൾ"
     )

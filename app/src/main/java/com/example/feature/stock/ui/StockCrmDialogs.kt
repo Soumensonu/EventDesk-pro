@@ -56,8 +56,12 @@ import com.example.core.database.stock.VendorEntity
 import com.example.core.types.EventRecord
 import com.example.feature.stock.domain.IncidentSeverity
 import com.example.feature.stock.domain.StockType
+import com.example.feature.stock.domain.VENDOR_RATE_UNITS
 import com.example.feature.stock.domain.VendorIncidentType
+import com.example.feature.stock.domain.filterDecimalInput
 import com.example.feature.stock.domain.formatStockFullDate
+import com.example.feature.stock.domain.isDecimalStockUnit
+import com.example.feature.stock.domain.parseStockQtyInput
 import com.example.ui.components.EventDeskDropdownField
 import com.example.ui.components.EventDeskSheetActions
 import com.example.ui.theme.EventDeskTokens
@@ -147,7 +151,7 @@ fun StockInPurchaseDialog(
                 }
 
                 selectedItem?.let { item ->
-                    val typeLabel = if (item.stockType == StockType.ONE_TIME_CONSUMABLE.name) "One-Time Item" else "Returnable Asset"
+                    val typeLabel = if (item.stockType == StockType.ONE_TIME_CONSUMABLE.name) "Disposable / Fuel" else "Reusable Items"
                     StatusPill(
                         label = "$typeLabel • Current: ${item.totalOwnQty} ${item.unit}",
                         color = if (item.stockType == StockType.ONE_TIME_CONSUMABLE.name) StatusAmber else StatusEmerald,
@@ -155,12 +159,18 @@ fun StockInPurchaseDialog(
                     )
                 }
 
+                val stockInDecimal = isDecimalStockUnit(selectedItem?.unit ?: "")
+                val parsedAddedQty = parseStockQtyInput(addedQty) ?: 0
                 OutlinedTextField(
                     value = addedQty,
-                    onValueChange = { addedQty = it.filter(Char::isDigit) },
+                    onValueChange = { addedQty = if (stockInDecimal) filterDecimalInput(it) else it.filter(Char::isDigit) },
                     label = { Text("Quantity Added (${selectedItem?.unit ?: "units"})") },
+                    placeholder = { Text(if (stockInDecimal) "e.g. 2.5" else "e.g. 50") },
+                    supportingText = if (addedQty.contains(".") && parsedAddedQty > 0) {
+                        { Text("Saved as $parsedAddedQty ${selectedItem?.unit ?: "units"} in inventory count", color = tokens.textMuted) }
+                    } else null,
                     singleLine = true,
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                    keyboardOptions = KeyboardOptions(keyboardType = if (stockInDecimal) KeyboardType.Decimal else KeyboardType.Number),
                     modifier = Modifier.fillMaxWidth().testTag("stock_in_qty_input")
                 )
 
@@ -204,7 +214,7 @@ fun StockInPurchaseDialog(
                 )
             }
 
-            val qtyInt = addedQty.toIntOrNull() ?: 0
+            val qtyInt = parseStockQtyInput(addedQty) ?: 0
             EventDeskSheetActions(
                 primaryLabel = "Add Stock",
                 primaryEnabled = selectedItem != null && qtyInt > 0,
@@ -240,12 +250,12 @@ fun PhysicalAuditDialog(
         )
     }
     var actualQtyStr by remember(selectedItem?.id) {
-        mutableStateOf(selectedItem?.totalOwnQty?.toString() ?: "0")
+        mutableStateOf("")
     }
     var note by remember { mutableStateOf("") }
 
     val systemQty = selectedItem?.totalOwnQty ?: 0
-    val actualQty = actualQtyStr.toIntOrNull()
+    val actualQty = parseStockQtyInput(actualQtyStr)
     val variance = if (actualQty != null) actualQty - systemQty else 0
 
     Dialog(onDismissRequest = {}, properties = STOCK_NON_DISMISS_PROPS) {
@@ -335,12 +345,17 @@ fun PhysicalAuditDialog(
                     }
                 }
 
+                val auditDecimal = isDecimalStockUnit(selectedItem?.unit ?: "")
                 OutlinedTextField(
                     value = actualQtyStr,
-                    onValueChange = { actualQtyStr = it.filter(Char::isDigit) },
+                    onValueChange = { actualQtyStr = if (auditDecimal) filterDecimalInput(it) else it.filter(Char::isDigit) },
                     label = { Text("Actual Physical Qty (${selectedItem?.unit ?: "units"})") },
+                    placeholder = { Text("System: $systemQty") },
+                    supportingText = if (actualQtyStr.contains(".") && actualQty != null) {
+                        { Text("Saved as $actualQty ${selectedItem?.unit ?: "units"} in inventory count", color = tokens.textMuted) }
+                    } else null,
                     singleLine = true,
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                    keyboardOptions = KeyboardOptions(keyboardType = if (auditDecimal) KeyboardType.Decimal else KeyboardType.Number),
                     modifier = Modifier.fillMaxWidth().testTag("audit_actual_qty_input")
                 )
 
@@ -388,10 +403,11 @@ fun ConsumableOutDialog(
     onDismiss: () -> Unit
 ) {
     val tokens = EventDeskTokens.current
-    var qtyStr by remember { mutableStateOf("1") }
+    var qtyStr by remember { mutableStateOf("") }
     var selectedEvent by remember { mutableStateOf<EventRecord?>(null) }
     var note by remember { mutableStateOf("") }
-    val qtyInt = qtyStr.toIntOrNull() ?: 0
+    val isDecimalUnit = isDecimalStockUnit(item.unit)
+    val qtyInt = parseStockQtyInput(qtyStr) ?: 0
 
     Dialog(onDismissRequest = {}, properties = STOCK_NON_DISMISS_PROPS) {
         GlassCard(
@@ -421,10 +437,14 @@ fun ConsumableOutDialog(
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 OutlinedTextField(
                     value = qtyStr,
-                    onValueChange = { qtyStr = it.filter(Char::isDigit) },
+                    onValueChange = { qtyStr = if (isDecimalUnit) filterDecimalInput(it) else it.filter(Char::isDigit) },
                     label = { Text("Quantity Used (${item.unit})") },
+                    placeholder = { Text(if (isDecimalUnit) "e.g. 2.5" else "e.g. 5") },
+                    supportingText = if (qtyStr.contains(".") && qtyInt > 0) {
+                        { Text("Deducts $qtyInt ${item.unit} from inventory count", color = tokens.textMuted) }
+                    } else null,
                     singleLine = true,
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                    keyboardOptions = KeyboardOptions(keyboardType = if (isDecimalUnit) KeyboardType.Decimal else KeyboardType.Number),
                     modifier = Modifier.fillMaxWidth().testTag("consumable_out_qty_input")
                 )
 
@@ -541,7 +561,7 @@ fun QuickRateEditDialog(
                     OutlinedTextField(
                         value = vendorPen,
                         onValueChange = { vendorPen = it.filter(Char::isDigit) },
-                        label = { Text("Vendor Penalty Rate (₹ / ${item.unit})") },
+                        label = { Text("Vendor Fine Rate (₹ / ${item.unit})") },
                         singleLine = true,
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                         modifier = Modifier.fillMaxWidth()
@@ -549,7 +569,7 @@ fun QuickRateEditDialog(
                     OutlinedTextField(
                         value = clientRec,
                         onValueChange = { clientRec = it.filter(Char::isDigit) },
-                        label = { Text("Client Damage Recovery (₹ / ${item.unit})") },
+                        label = { Text("Damage Charge Rate (₹ / ${item.unit})") },
                         singleLine = true,
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                         modifier = Modifier.fillMaxWidth()
@@ -646,7 +666,7 @@ fun AddUpdateVendorRateDialog(
                     EventDeskDropdownField(
                         label = "Unit",
                         selectedText = unit,
-                        options = listOf("pcs", "set", "pair", "sqft", "event", "day", "kg", "roll"),
+                        options = VENDOR_RATE_UNITS,
                         optionLabel = { it },
                         onSelect = { unit = it },
                         modifier = Modifier.weight(0.45f),

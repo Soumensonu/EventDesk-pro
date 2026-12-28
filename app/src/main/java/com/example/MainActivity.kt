@@ -19,8 +19,12 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material3.DrawerValue
+import androidx.compose.material3.Icon
 import androidx.compose.material3.ModalNavigationDrawer
+import androidx.compose.material3.SmallFloatingActionButton
 import androidx.compose.material3.Snackbar
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
@@ -37,6 +41,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
 import java.io.File
@@ -51,7 +56,12 @@ import com.example.core.update.AppReleaseInfo
 import com.example.core.update.AppUpdateChecker
 import com.example.core.update.AppUpdateDialog
 import com.example.core.update.InstallLaunchResult
+import androidx.compose.ui.graphics.Color
+import com.example.core.ai.AiConfigStore
+import com.example.core.network.rememberIsOnline
 import com.example.core.update.UpdateCheckResult
+import com.example.feature.ai.AiSettingsScreen
+import com.example.feature.ai.EventDeskAiAssistantScreen
 import com.example.feature.catering.recipe.RecipeStudioScreen
 import com.example.feature.catering.ui.CateringDataState
 import com.example.feature.catering.ui.CateringViewModel
@@ -179,10 +189,17 @@ private fun EventDeskRoot(
     var maintenanceStartOnExpiry by remember { mutableStateOf(false) }
     var showClientsOverlay by remember { mutableStateOf(false) }
     var showReportsOverlay by remember { mutableStateOf(false) }
+    var showAiAssistantOverlay by remember { mutableStateOf(false) }
+    var showAiSettingsOverlay by remember { mutableStateOf(false) }
+    var aiConfigRevision by remember { mutableIntStateOf(0) }
     var vendorTabRequestToken by remember { mutableIntStateOf(0) }
     val drawerState = rememberDrawerState(initialValue = DrawerValue.Closed)
     val drawerScope = rememberCoroutineScope()
     val appContext = LocalContext.current
+    val aiConfigStore = remember(appContext) { AiConfigStore(appContext) }
+    val aiSnapshot = remember(aiConfigRevision) { aiConfigStore.loadSnapshot() }
+    val aiReady = aiSnapshot.isEnabled && aiSnapshot.hasApiKey && aiSnapshot.selectedModelId.isNotBlank()
+    val isOnline by rememberIsOnline()
     val updateScope = rememberCoroutineScope()
     var availableUpdate by remember { mutableStateOf<AppReleaseInfo?>(null) }
     var isCheckingUpdates by remember { mutableStateOf(false) }
@@ -257,6 +274,7 @@ private fun EventDeskRoot(
     }
 
     val activeDrawerDestination = when {
+        showAiAssistantOverlay -> DrawerDestination.AI_ASSISTANT
         showReportsOverlay -> DrawerDestination.REPORTS_CENTER
         showClientsOverlay -> DrawerDestination.CLIENT_DIRECTORY
         showMaintenanceOverlay -> DrawerDestination.MAINTENANCE_SERVICE
@@ -276,10 +294,19 @@ private fun EventDeskRoot(
         !showMaintenanceOverlay &&
         !showClientsOverlay &&
         !showReportsOverlay &&
+        !showAiAssistantOverlay &&
+        !showAiSettingsOverlay &&
         selectedVendorProfileId == null
 
     BackHandler(enabled = drawerState.isOpen) {
         drawerScope.launch { drawerState.close() }
+    }
+    BackHandler(
+        enabled = !drawerState.isOpen &&
+            state.currentScreen == AppScreen.MAIN_SHELL &&
+            state.activeBottomTab == BottomNavDestination.LEDGER
+    ) {
+        viewModel.selectBottomTab(BottomNavDestination.HOME)
     }
 
     ModalNavigationDrawer(
@@ -297,6 +324,8 @@ private fun EventDeskRoot(
                 isOwner = state.isOwner,
                 privacyMasked = state.prefs.privacyMasked || !state.isOwner,
                 isDarkTheme = state.prefs.isDarkTheme,
+                isOnline = isOnline,
+                aiReady = aiReady,
                 onSelectDestination = { dest ->
                     drawerScope.launch { drawerState.close() }
                     showMaintenanceOverlay = false
@@ -304,22 +333,26 @@ private fun EventDeskRoot(
                     showReportsOverlay = false
                     selectedVendorProfileId = null
                     showSyncHubSheet = false
+                    showAiAssistantOverlay = false
+                    showAiSettingsOverlay = false
                     when (dest) {
                         DrawerDestination.CONTROL_ROOM -> viewModel.selectBottomTab(BottomNavDestination.HOME)
                         DrawerDestination.EVENTS -> viewModel.selectBottomTab(BottomNavDestination.EVENTS)
-                        DrawerDestination.REPORTS_CENTER -> if (state.isOwner) showReportsOverlay = true
+                        DrawerDestination.TEAM_PLANNING -> viewModel.showToast("Team Planning is coming next — shift rosters & task assignments.")
+                        DrawerDestination.RECIPE_STUDIO -> viewModel.openRecipeStudio(state.currentScreen)
                         DrawerDestination.GODOWN_STOCK -> viewModel.selectBottomTab(BottomNavDestination.STOCK)
                         DrawerDestination.MAINTENANCE_SERVICE -> {
                             maintenanceStartOnExpiry = false
                             showMaintenanceOverlay = true
                         }
+                        DrawerDestination.CLIENT_DIRECTORY -> showClientsOverlay = true
                         DrawerDestination.VENDOR_DIRECTORY -> {
                             viewModel.selectBottomTab(BottomNavDestination.STOCK)
                             vendorTabRequestToken++
                         }
-                        DrawerDestination.CLIENT_DIRECTORY -> showClientsOverlay = true
-                        DrawerDestination.RECIPE_STUDIO -> viewModel.openRecipeStudio(state.currentScreen)
                         DrawerDestination.LEDGER_APPROVALS -> if (state.isOwner) viewModel.selectBottomTab(BottomNavDestination.LEDGER)
+                        DrawerDestination.REPORTS_CENTER -> if (state.isOwner) showReportsOverlay = true
+                        DrawerDestination.AI_ASSISTANT -> showAiAssistantOverlay = true
                         DrawerDestination.TEAM_SYNC_BACKUP -> showSyncHubSheet = true
                         DrawerDestination.ACTIVE_SERVICES -> viewModel.openModuleStudio()
                         DrawerDestination.SETTINGS -> viewModel.openSettings()
@@ -366,6 +399,7 @@ private fun EventDeskRoot(
                                     privacyMasked = state.prefs.privacyMasked,
                                     isDarkTheme = state.prefs.isDarkTheme,
                                     pendingOutboxCount = state.pendingOutboxCount,
+                                    isOnline = isOnline,
                                     onWorkspaceClick = { viewModel.setWorkspaceSheetVisible(true) },
                                     onTogglePrivacy = viewModel::togglePrivacyEye,
                                     onOpenCalculator = { viewModel.setCalculatorVisible(true) },
@@ -505,13 +539,32 @@ private fun EventDeskRoot(
                                 }
                             }
 
+                            // Floating Sparkle button to launch AI Assistant from main shell
+                            SmallFloatingActionButton(
+                                onClick = { showAiAssistantOverlay = true },
+                                shape = RoundedCornerShape(16.dp),
+                                containerColor = tokens.goldAccent,
+                                contentColor = Color(0xFF0B0F1A),
+                                modifier = Modifier
+                                    .align(Alignment.BottomEnd)
+                                    .navigationBarsPadding()
+                                    .padding(end = 16.dp, bottom = 86.dp)
+                                    .testTag("floating_ai_sparkle_button")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.AutoAwesome,
+                                    contentDescription = "Open AI Assistant"
+                                )
+                            }
+
                             Box(modifier = Modifier.align(Alignment.BottomCenter)) {
                                 FloatingGlassBottomNav(
                                     activeTab = state.activeBottomTab,
                                     strings = state.strings,
                                     isOwner = state.isOwner,
                                     onSelectTab = viewModel::selectBottomTab,
-                                    onFabClick = { viewModel.openCreateEventSheet(null) }
+                                    onFabClick = { viewModel.openCreateEventSheet(null) },
+                                    onMoreClick = { drawerScope.launch { drawerState.open() } }
                                 )
                             }
                         }
@@ -617,6 +670,8 @@ private fun EventDeskRoot(
                             },
                             onOpenClients = { showClientsOverlay = true },
                             onOpenReportsCenter = { showReportsOverlay = true },
+                            onOpenAiSettings = { showAiSettingsOverlay = true },
+                            aiReady = aiReady,
                             isCheckingUpdates = isCheckingUpdates,
                             activeEventsCount = state.events.size,
                             stockItemsCount = stockState.inventory.size,
@@ -810,6 +865,33 @@ private fun EventDeskRoot(
                     shareLanguage = state.prefs.shareLanguage,
                     onToast = viewModel::showToast,
                     onBack = { showReportsOverlay = false }
+                )
+            }
+
+            if (showAiAssistantOverlay) {
+                EventDeskAiAssistantScreen(
+                    state = state,
+                    stockState = stockState,
+                    cateringState = cateringState,
+                    opsState = opsState,
+                    financeState = financeState,
+                    seasonFinance = seasonFinance,
+                    eventViewModel = viewModel,
+                    stockViewModel = stockViewModel,
+                    cateringViewModel = cateringViewModel,
+                    opsViewModel = opsViewModel,
+                    financeViewModel = financeViewModel,
+                    onOpenAiSettings = { showAiSettingsOverlay = true },
+                    onBack = { showAiAssistantOverlay = false },
+                    onToast = viewModel::showToast
+                )
+            }
+
+            if (showAiSettingsOverlay) {
+                AiSettingsScreen(
+                    onBack = { showAiSettingsOverlay = false },
+                    onSettingsChanged = { aiConfigRevision++ },
+                    onToast = viewModel::showToast
                 )
             }
 

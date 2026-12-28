@@ -293,8 +293,9 @@ fun AddEditAllocationDialog(
                                 )
                             }
                             if (ownGodownGloballyEnabled) {
+                                val lostPart = if (availability.writtenOffQty > 0) " • Lost ${availability.writtenOffQty}" else ""
                                 Text(
-                                    text = "Own Usable Free: ${availability.availableOwnQty} (Total ${availability.totalOwnQty} • Repair ${availability.underRepairQty} • Booked ${availability.bookedByOthersQty})",
+                                    text = "Own Usable Free: ${availability.availableOwnQty} (Total ${availability.totalOwnQty} • Repair ${availability.underRepairQty}$lostPart • Booked ${availability.bookedByOthersQty})",
                                     style = EventDeskTypography.labelSmall,
                                     color = tokens.textPrimary
                                 )
@@ -931,7 +932,7 @@ fun MatchReturnDamageDialog(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
-                        Text("Apply Client Recovery", style = EventDeskTypography.labelLarge, color = tokens.textPrimary)
+                        Text("Apply Damage Charge", style = EventDeskTypography.labelLarge, color = tokens.textPrimary)
                         Text("Auto-bill guest breakage/shortage", style = EventDeskTypography.labelSmall, color = tokens.textMuted)
                     }
                     Switch(checked = applyClientRecovery, onCheckedChange = { applyClientRecovery = it })
@@ -963,12 +964,12 @@ fun MatchReturnDamageDialog(
                             Text("Damage & Recovery Summary (Owner Only)", style = EventDeskTypography.labelSmall, color = tokens.goldText)
                             if (!isOwn) {
                                 Row(horizontalArrangement = Arrangement.SpaceBetween, modifier = Modifier.fillMaxWidth()) {
-                                    Text("Vendor Penalty:", style = EventDeskTypography.labelMedium, color = tokens.textMuted)
+                                    Text("Vendor Fine:", style = EventDeskTypography.labelMedium, color = tokens.textMuted)
                                     CurrencyText(previewVendorPenalty, privacyMasked, EventDeskTypography.labelLarge, StatusCrimson)
                                 }
                             }
                             Row(horizontalArrangement = Arrangement.SpaceBetween, modifier = Modifier.fillMaxWidth()) {
-                                Text("Client Recovery:", style = EventDeskTypography.labelMedium, color = tokens.textMuted)
+                                Text("Damage Charge:", style = EventDeskTypography.labelMedium, color = tokens.textMuted)
                                 CurrencyText(previewClientRecovery, privacyMasked, EventDeskTypography.labelLarge, StatusAmber)
                             }
                         }

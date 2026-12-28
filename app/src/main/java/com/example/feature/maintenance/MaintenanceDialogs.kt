@@ -59,6 +59,7 @@ import com.example.core.types.SyncStatus
 import com.example.ui.components.DiscardChangesDialog
 import com.example.ui.components.EventDeskDropdownField
 import com.example.ui.components.EventDeskSheetActions
+import com.example.ui.components.MoreDetailsSection
 import com.example.ui.theme.EventDeskTokens
 import com.example.ui.theme.EventDeskTypography
 import com.example.ui.theme.GlassCard
@@ -100,7 +101,7 @@ fun LogMaintenanceFullDialog(
         mutableStateOf(returnableItems.firstOrNull { it.id == existing?.inventoryItemId })
     }
     var itemName by remember { mutableStateOf(existing?.itemName ?: "") }
-    var qtyStr by remember { mutableStateOf((existing?.quantity ?: 1).toString()) }
+    var qtyStr by remember { mutableStateOf(existing?.quantity?.takeIf { it > 0 }?.toString() ?: "") }
     var issueDesc by remember { mutableStateOf(existing?.issueDescription ?: "") }
     var workshopName by remember { mutableStateOf(existing?.workshopOrTechName ?: "") }
     var workshopPhone by remember { mutableStateOf(existing?.workshopPhone ?: "") }
@@ -113,6 +114,7 @@ fun LogMaintenanceFullDialog(
     var billPhotoUri by remember { mutableStateOf(existing?.billPhotoUri) }
     var notes by remember { mutableStateOf(existing?.notes ?: "") }
     var showDiscard by remember { mutableStateOf(false) }
+    var showMoreDetails by remember { mutableStateOf(false) }
 
     val photoPicker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri: Uri? ->
         if (uri != null) billPhotoUri = uri.toString()
@@ -172,45 +174,23 @@ fun LogMaintenanceFullDialog(
                     .verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                EventDeskDropdownField(
-                    label = "Category",
-                    selectedText = category.label,
-                    options = MaintenanceCategory.entries,
-                    optionLabel = { it.label },
-                    onSelect = { category = it },
-                    testTag = "maintenance_category_dropdown"
+                OutlinedTextField(
+                    value = itemName,
+                    onValueChange = { itemName = it },
+                    label = { Text("Item / Vehicle Name *") },
+                    placeholder = { Text("e.g., 125 kVA Generator / WB-02-AB-1234") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth().testTag("maintenance_item_name_input")
                 )
 
-                val itemOptions = listOf<InventoryMasterEntity?>(null) + returnableItems
-                EventDeskDropdownField(
-                    label = "Linked Stock Asset (Auto-Lock)",
-                    selectedText = linkedItem?.let { "${it.itemName} (Own ${it.totalOwnQty})" } ?: "None / External Vehicle",
-                    options = itemOptions,
-                    optionLabel = { it?.let { item -> "${item.itemName} (Own ${item.totalOwnQty} ${item.unit})" } ?: "None / External Vehicle" },
-                    onSelect = { chosen ->
-                        linkedItem = chosen
-                        if (chosen != null && itemName.isBlank()) itemName = chosen.itemName
-                    },
-                    testTag = "maintenance_linked_item_dropdown"
+                OutlinedTextField(
+                    value = issueDesc,
+                    onValueChange = { issueDesc = it },
+                    label = { Text("Issue Summary *") },
+                    placeholder = { Text("e.g., Welding, wiring check, oil change") },
+                    minLines = 2,
+                    modifier = Modifier.fillMaxWidth().testTag("maintenance_issue_input")
                 )
-
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedTextField(
-                        value = itemName,
-                        onValueChange = { itemName = it },
-                        label = { Text("Item / Vehicle Name *") },
-                        singleLine = true,
-                        modifier = Modifier.weight(1.4f).testTag("maintenance_item_name_input")
-                    )
-                    OutlinedTextField(
-                        value = qtyStr,
-                        onValueChange = { qtyStr = it.filter(Char::isDigit) },
-                        label = { Text("Qty") },
-                        singleLine = true,
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                        modifier = Modifier.weight(0.6f)
-                    )
-                }
 
                 EventDeskDropdownField(
                     label = "Service Type",
@@ -221,109 +201,143 @@ fun LogMaintenanceFullDialog(
                     testTag = "maintenance_service_type_dropdown"
                 )
 
-                OutlinedTextField(
-                    value = issueDesc,
-                    onValueChange = { issueDesc = it },
-                    label = { Text("Issue Description (e.g. welding, wiring, oil)") },
-                    minLines = 2,
-                    modifier = Modifier.fillMaxWidth().testTag("maintenance_issue_input")
-                )
+                MoreDetailsSection(
+                    expanded = showMoreDetails,
+                    onToggle = { showMoreDetails = !showMoreDetails },
+                    testTag = "maintenance_more_details_toggle"
+                ) {
+                    EventDeskDropdownField(
+                        label = "Category",
+                        selectedText = category.label,
+                        options = MaintenanceCategory.entries,
+                        optionLabel = { it.label },
+                        onSelect = { category = it },
+                        testTag = "maintenance_category_dropdown"
+                    )
 
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedTextField(
-                        value = workshopName,
-                        onValueChange = { workshopName = it },
-                        label = { Text("Workshop / Technician") },
-                        singleLine = true,
-                        modifier = Modifier.weight(1f)
+                    val itemOptions = listOf<InventoryMasterEntity?>(null) + returnableItems
+                    EventDeskDropdownField(
+                        label = "Linked Stock Item (Auto-Lock)",
+                        selectedText = linkedItem?.let { "${it.itemName} (Own ${it.totalOwnQty})" } ?: "None / External Vehicle",
+                        options = itemOptions,
+                        optionLabel = { it?.let { item -> "${item.itemName} (Own ${item.totalOwnQty} ${item.unit})" } ?: "None / External Vehicle" },
+                        onSelect = { chosen ->
+                            linkedItem = chosen
+                            if (chosen != null && itemName.isBlank()) itemName = chosen.itemName
+                        },
+                        testTag = "maintenance_linked_item_dropdown"
                     )
-                    OutlinedTextField(
-                        value = workshopPhone,
-                        onValueChange = { workshopPhone = it },
-                        label = { Text("Workshop Phone") },
-                        singleLine = true,
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
-                        modifier = Modifier.weight(1f)
-                    )
-                }
 
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                     OutlinedTextField(
-                        value = estimatedCostStr,
-                        onValueChange = { estimatedCostStr = it.filter { ch -> ch.isDigit() || ch == '.' } },
-                        label = { Text("Estimated Cost (₹)") },
+                        value = qtyStr,
+                        onValueChange = { qtyStr = it.filter(Char::isDigit) },
+                        label = { Text("Qty") },
+                        placeholder = { Text("e.g., 1") },
                         singleLine = true,
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                        modifier = Modifier.weight(1f)
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        modifier = Modifier.fillMaxWidth()
                     )
+
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedTextField(
+                            value = workshopName,
+                            onValueChange = { workshopName = it },
+                            label = { Text("Workshop / Technician") },
+                            placeholder = { Text("e.g., Saha Engineering") },
+                            singleLine = true,
+                            modifier = Modifier.weight(1f)
+                        )
+                        OutlinedTextField(
+                            value = workshopPhone,
+                            onValueChange = { workshopPhone = it },
+                            label = { Text("Workshop Phone") },
+                            placeholder = { Text("e.g., 98300XXXXX") },
+                            singleLine = true,
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                        OutlinedTextField(
+                            value = estimatedCostStr,
+                            onValueChange = { estimatedCostStr = it.filter { ch -> ch.isDigit() || ch == '.' } },
+                            label = { Text("Estimated Cost (₹)") },
+                            placeholder = { Text("e.g., 2500") },
+                            singleLine = true,
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                            modifier = Modifier.weight(1f)
+                        )
+                        OutlinedButton(
+                            onClick = {
+                                val cal = Calendar.getInstance().apply {
+                                    expectedReturnMs?.let { timeInMillis = it }
+                                }
+                                DatePickerDialog(
+                                    context,
+                                    { _, y, m, d ->
+                                        val picked = Calendar.getInstance().apply {
+                                            set(y, m, d, 18, 0, 0)
+                                        }
+                                        expectedReturnMs = picked.timeInMillis
+                                    },
+                                    cal.get(Calendar.YEAR),
+                                    cal.get(Calendar.MONTH),
+                                    cal.get(Calendar.DAY_OF_MONTH)
+                                ).show()
+                            },
+                            shape = RoundedCornerShape(14.dp),
+                            border = BorderStroke(1.dp, tokens.glassBorder),
+                            modifier = Modifier.weight(1f).height(56.dp)
+                        ) {
+                            Icon(Icons.Rounded.CalendarMonth, contentDescription = null, tint = tokens.goldText, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text(
+                                text = expectedReturnMs?.let { formatOpsDate(it) } ?: "Return Date",
+                                color = tokens.textPrimary,
+                                style = EventDeskTypography.labelMedium
+                            )
+                        }
+                    }
+
                     OutlinedButton(
                         onClick = {
-                            val cal = Calendar.getInstance().apply {
-                                expectedReturnMs?.let { timeInMillis = it }
-                            }
-                            DatePickerDialog(
-                                context,
-                                { _, y, m, d ->
-                                    val picked = Calendar.getInstance().apply {
-                                        set(y, m, d, 18, 0, 0)
-                                    }
-                                    expectedReturnMs = picked.timeInMillis
-                                },
-                                cal.get(Calendar.YEAR),
-                                cal.get(Calendar.MONTH),
-                                cal.get(Calendar.DAY_OF_MONTH)
-                            ).show()
+                            photoPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
                         },
                         shape = RoundedCornerShape(14.dp),
                         border = BorderStroke(1.dp, tokens.glassBorder),
-                        modifier = Modifier.weight(1f).height(56.dp)
+                        modifier = Modifier.fillMaxWidth().height(48.dp)
                     ) {
-                        Icon(Icons.Rounded.CalendarMonth, contentDescription = null, tint = tokens.goldText, modifier = Modifier.size(16.dp))
-                        Spacer(Modifier.width(6.dp))
+                        Icon(
+                            imageVector = if (billPhotoUri != null) Icons.Rounded.CheckCircle else Icons.Rounded.AddPhotoAlternate,
+                            contentDescription = null,
+                            tint = if (billPhotoUri != null) StatusEmerald else tokens.goldText,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(Modifier.width(8.dp))
                         Text(
-                            text = expectedReturnMs?.let { formatOpsDate(it) } ?: "Return Date",
-                            color = tokens.textPrimary,
-                            style = EventDeskTypography.labelMedium
+                            text = if (billPhotoUri != null) "Photo Attached (Tap to change)" else "Attach Damage / Bill Photo",
+                            color = tokens.textPrimary
                         )
                     }
-                }
 
-                OutlinedButton(
-                    onClick = {
-                        photoPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
-                    },
-                    shape = RoundedCornerShape(14.dp),
-                    border = BorderStroke(1.dp, tokens.glassBorder),
-                    modifier = Modifier.fillMaxWidth().height(48.dp)
-                ) {
-                    Icon(
-                        imageVector = if (billPhotoUri != null) Icons.Rounded.CheckCircle else Icons.Rounded.AddPhotoAlternate,
-                        contentDescription = null,
-                        tint = if (billPhotoUri != null) StatusEmerald else tokens.goldText,
-                        modifier = Modifier.size(18.dp)
-                    )
-                    Spacer(Modifier.width(8.dp))
-                    Text(
-                        text = if (billPhotoUri != null) "Photo Attached (Tap to change)" else "Attach Damage / Issue Photo",
-                        color = tokens.textPrimary
+                    if (billPhotoUri != null) {
+                        AsyncImage(
+                            model = billPhotoUri,
+                            contentDescription = "Service photo preview",
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier.fillMaxWidth().height(130.dp).clip(RoundedCornerShape(12.dp))
+                        )
+                    }
+
+                    OutlinedTextField(
+                        value = notes,
+                        onValueChange = { notes = it },
+                        label = { Text("Extra Notes") },
+                        placeholder = { Text("Spare parts, warranty info...") },
+                        modifier = Modifier.fillMaxWidth()
                     )
                 }
-
-                if (billPhotoUri != null) {
-                    AsyncImage(
-                        model = billPhotoUri,
-                        contentDescription = "Service photo preview",
-                        contentScale = ContentScale.Crop,
-                        modifier = Modifier.fillMaxWidth().height(130.dp).clip(RoundedCornerShape(12.dp))
-                    )
-                }
-
-                OutlinedTextField(
-                    value = notes,
-                    onValueChange = { notes = it },
-                    label = { Text("Extra Notes") },
-                    modifier = Modifier.fillMaxWidth()
-                )
             }
 
             EventDeskSheetActions(
